@@ -280,9 +280,8 @@ func _build_stones() -> void:
 
 
 func _build_sparks() -> void:
-	var ember_shader := load("res://shaders/fire/fire_ember.gdshader")
 	var ember_mat := ShaderMaterial.new()
-	ember_mat.shader = ember_shader
+	ember_mat.shader = load("res://shaders/fire/fire_ember.gdshader")
 	ember_mat.render_priority = 1
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.018, 0.018)
@@ -508,3 +507,14 @@ func _update_sparks(dt: float) -> void:
 		_gust -= dt
 		if _gust <= 0.0 and sim != null:
 			sim.set_params({"windX": 0.0, "gust": 0.0})
+	if sim == null or _embers == null:
+		return
+	# flow-coupled emission: the plume speed/direction comes from the simulation's velocity field
+	var fluid: Vector3 = sim.velocity_at(Vector3(0.0, 0.5, 0.0))
+	var pm := _embers.process_material as ParticleProcessMaterial
+	if pm == null:
+		return
+	pm.direction = (Vector3(0.0, 1.0, 0.0) + fluid * 0.25).normalized()
+	var speed := clampf(fluid.length(), 0.8, 4.0)
+	pm.initial_velocity_min = speed * 0.6
+	pm.initial_velocity_max = speed * 1.25
