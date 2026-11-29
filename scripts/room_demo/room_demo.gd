@@ -18,6 +18,7 @@ const MONITOR_UI_SCRIPT := preload("res://scripts/room_demo/monitor_ui.gd")
 const SCROLL_UI_SCRIPT := preload("res://scripts/room_demo/scroll_screen_ui.gd")
 const SQUIRREL_SCRIPT := preload("res://scripts/room_demo/flying_squirrel.gd")
 const FIRE_SCRIPT := preload("res://scripts/room_demo/fire_system.gd")
+const FACELESS_SCRIPT := preload("res://scripts/room_demo/faceless_patrol.gd")
 const LENS_SHADER := preload("res://shaders/lens_distortion.gdshader")
 const LENS_STRENGTH := 0.045
 const AVATAR_LOADER := preload("res://scripts/room_demo/avatar_loader.gd")
@@ -64,11 +65,19 @@ const CLUE_DEFS: Array[Dictionary] = [
 	{"id": "clue_a", "label": "半张门禁码", "position": Vector3(-7.8, 0.38, -19.0)},
 	{"id": "clue_b", "label": "另半张门禁码", "position": Vector3(7.8, 0.38, -19.2)},
 ]
+const STAGE_CLUE_MIN := Vector3(-13.6, 0.38, -26.0)
+const STAGE_CLUE_MAX := Vector3(-3.0, 0.38, -14.2)
+const BACKSTAGE_CLUE_MIN := Vector3(1.2, 0.38, -21.0)
+const BACKSTAGE_CLUE_MAX := Vector3(8.8, 0.38, -15.2)
+const CLUE_FIRE_CLEARANCE := 4.6
+const FIRE_SOURCE_POS := Vector3(-8.5, 0.0, -20.0)
 
 var player: CharacterBody3D = null
 var npcs: Array[Node] = []
 var squirrels: Array[Node] = []
 var fire_system: Node3D = null
+var faceless_patrol: Node = null
+var faceless_caught_count := 0
 var feeds: Array[Dictionary] = []
 var ui: CanvasLayer = null
 var camera_session: Node = null
@@ -114,6 +123,7 @@ func _ready() -> void:
 	_build_camera_models()
 	_build_player()
 	_build_npcs()
+	_build_faceless_patrol()
 	_build_feed_viewports()
 	_build_screens()
 	_build_camera_session()
@@ -147,6 +157,9 @@ func tick(delta: float) -> void:
 	for squirrel in squirrels:
 		if is_instance_valid(squirrel):
 			squirrel.tick(npc_delta)
+	if faceless_patrol != null and is_instance_valid(faceless_patrol) \
+			and player != null and not player.seated:
+		faceless_patrol.tick(npc_delta)
 	if fire_system != null:
 		fire_system.tick(delta)
 		set_fire_sources(fire_system.get_fire_points())
@@ -977,10 +990,60 @@ func _add_hintable(id: String, kind: String, label: String, position: Vector3, i
 	})
 
 
+func _roll_clue_positions(seed_value: int = -1) -> Array[Vector3]:
+	var rng := RandomNumberGenerator.new()
+	if seed_value >= 0:
+		rng.seed = seed_value
+	else:
+		rng.randomize()
+	# 随机点必须落在开阔可通行的锚点附近，避免生成在道具/墙里导致 NPC 看不见。
+	var stage_anchors := [
+		Vector3(-12.0, 0.38, -18.0), Vector3(-5.0, 0.38, -18.0),
+		Vector3(-12.0, 0.38, -23.0), Vector3(-5.0, 0.38, -23.0),
+		Vector3(-12.0, 0.38, -15.0), Vector3(-5.0, 0.38, -15.0),
+	]
+	var backstage_anchors := [
+		Vector3(2.0, 0.38, -19.5), Vector3(7.8, 0.38, -19.2),
+		Vector3(2.0, 0.38, -15.5), Vector3(5.0, 0.38, -18.0),
+	]
+	var result: Array[Vector3] = []
+	var stage_index := rng.randi_range(0, stage_anchors.size() - 1)
+	var stage_pos: Vector3 = stage_anchors[stage_index]
+	stage_pos.x += rng.randf_range(-0.5, 0.5)
+	stage_pos.z += rng.randf_range(-0.5, 0.5)
+	var fire_distance := Vector2(stage_pos.x - FIRE_SOURCE_POS.x,
+		stage_pos.z - FIRE_SOURCE_POS.z).length()
+	if fire_distance < CLUE_FIRE_CLEARANCE:
+		stage_pos = Vector3(-5.0, 0.38, -23.0)
+	result.append(stage_pos)
+	var back_index := rng.randi_range(0, backstage_anchors.size() - 1)
+	var backstage_pos: Vector3 = backstage_anchors[back_index]
+	backstage_pos.x += rng.randf_range(-0.4, 0.4)
+	backstage_pos.z += rng.randf_range(-0.4, 0.4)
+	if backstage_pos.distance_to(result[0]) < 2.0:
+		backstage_pos = Vector3(7.8, 0.38, -19.2)
+	result.append(backstage_pos)
+	return result
+
+
+## 供调试/测试重新抽一次通关道具位置；不改变线索节点上的其他状态。
+func reroll_clue_positions(seed_value: int = -1) -> void:
+	var positions := _roll_clue_positions(seed_value)
+	for index in mini(positions.size(), _clues.size()):
+		var clue: Dictionary = _clues[index]
+		clue["position"] = positions[index]
+		var node = clue.get("node")
+		if node is Node3D:
+			(node as Node3D).global_position = positions[index]
+		_clue_by_id[String(clue["id"])] = clue
+
+
 func _build_clues() -> void:
-	for def in CLUE_DEFS:
+	var clue_positions := _roll_clue_positions()
+	for index in CLUE_DEFS.size():
+		var def: Dictionary = CLUE_DEFS[index]
 		var clue_id := String(def["id"])
-		var position: Vector3 = def["position"]
+		var position: Vector3 = clue_positions[index]
 		var node := Node3D.new()
 		node.name = "Clue_" + clue_id
 		node.position = position
@@ -1327,6 +1390,29 @@ func _build_npcs() -> void:
 	if soyo != null:
 		cautious.attach_avatar(soyo)
 	npcs.append(cautious)
+
+
+func _build_faceless_patrol() -> void:
+	faceless_patrol = FACELESS_SCRIPT.new()
+	faceless_patrol.name = "FacelessPatrol"
+	_world.add_child(faceless_patrol)
+	var patrol_points := [
+		Vector3(8.0, 0, -4.0), Vector3(8.0, 0, -10.0),
+		Vector3(4.0, 0, -15.0), Vector3(0.0, 0, -13.0),
+		Vector3(0.0, 0, -5.0),
+	]
+	faceless_patrol.setup(patrol_points, player)
+	faceless_patrol.player_caught.connect(_on_faceless_caught)
+
+
+func _on_faceless_caught() -> void:
+	faceless_caught_count += 1
+	_notify("无面人抓到了你：退回安全区")
+	if player != null:
+		player.global_position = Vector3(1.2, 0, -1.8)
+		player.velocity = Vector3.ZERO
+	if faceless_patrol != null and is_instance_valid(faceless_patrol):
+		faceless_patrol.reset_patrol()
 
 
 func _build_ui() -> void:
