@@ -22,9 +22,21 @@ const CAMERA_BURN_TIME := 20.0
 
 const CAMERA_BURN_RADIUS := 0.45
 
+# 2D 火线蔓延网格：空间上按燃料/风向各向异性，时间上由燃烧计时推进。
+const SPREAD_GRID := Vector2i(48, 48)
+const SPREAD_BURN_SECONDS := 7.0
+
 var age := 0.0
 var radius := FIRE_START_RADIUS
 var intensity := 0.0
+
+var _spread_state := PackedByteArray()
+var _spread_fuel := PackedFloat32Array()
+var _spread_burn := PackedFloat32Array()
+var _spread_image: Image = null
+var _spread_texture: ImageTexture = null
+var _spread_max_radius := FIRE_START_RADIUS
+var _wind := Vector2(0.8, 0.6).normalized()
 
 var _temp: PackedFloat32Array
 var _fuel: PackedFloat32Array
@@ -51,6 +63,7 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.seed = 991
 	_init_fields()
+	_init_spread()
 	_build_blackbody_lut()
 	_build_texture()
 	_build_volume()
@@ -62,8 +75,8 @@ func tick(delta: float) -> void:
 	if delta <= 0.0:
 		return
 	age += delta
-	radius = minf(FIRE_MAX_RADIUS, FIRE_START_RADIUS + age * FIRE_GROWTH_PER_SEC)
 	intensity = clampf(age / 8.0, 0.15, 1.0)
+	_tick_spread(delta)
 	_accum += delta
 	var steps := 0
 	while _accum >= 1.0 / SIM_HZ and steps < 3:
@@ -81,8 +94,7 @@ func tick(delta: float) -> void:
 func threatens_camera(camera_position: Vector3) -> bool:
 	if age < 1.0:
 		return false
-	var flat := Vector2(camera_position.x - SOURCE.x, camera_position.z - SOURCE.z)
-	if flat.length() > radius + CAMERA_BURN_RADIUS:
+	if not _burning_near_world(camera_position, CAMERA_BURN_RADIUS):
 		return false
 	return camera_position.y <= BOX_MAX.y + 0.8
 
@@ -90,16 +102,19 @@ func threatens_camera(camera_position: Vector3) -> bool:
 func threatens_point(point: Vector3) -> bool:
 	if age < 1.0:
 		return false
-	var flat := Vector2(point.x - SOURCE.x, point.z - SOURCE.z)
-	return flat.length() <= radius and point.y <= BOX_MAX.y + 0.8
+	return _burning_near_world(point, 0.25) and point.y <= BOX_MAX.y + 0.8
 
 
 ## 给飞鼠的火焰敏感点：火心 + 扩张半径上的四个采样点。
 func get_fire_points() -> Array[Vector3]:
 	var points: Array[Vector3] = [SOURCE + Vector3(0, 0.35, 0)]
-	if radius > 1.2:
-		for direction in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
-			points.append(SOURCE + direction * radius * 0.72 + Vector3(0, 0.35, 0))
+	for z in SPREAD_GRID.y:
+		for x in SPREAD_GRID.x:
+			if _spread_state[z * SPREAD_GRID.x + x] != 1:
+				continue
+			points.append(_spread_world(x, z) + Vector3(0, 0.35, 0))
+			if points.size() >= 24:
+				return points
 	return points
 
 
@@ -115,12 +130,31 @@ func debug_stats() -> Dictionary:
 
 
 func get_state() -> Dictionary:
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+	for z in SPREAD_GRID.y:
+		for x in SPREAD_GRID.x:
+			if _spread_state[z * SPREAD_GRID.x + x] == 0:
+				continue
+			var p := _spread_world(x, z)
+			min_x = minf(min_x, p.x)
+			max_x = maxf(max_x, p.x)
+			min_z = minf(min_z, p.z)
+			max_z = maxf(max_z, p.z)
+	var extent := Vector2(maxf(max_x - min_x, 0.0), maxf(max_z - min_z, 0.0))
 	return {
+		"spread_extent": extent,
 		"age": age,
 		"radius": radius,
 		"intensity": intensity,
 		"source": SOURCE,
 		"grid": GRID,
+		"spread_grid": SPREAD_GRID,
+		"spread_cells": _spread_state.count(1),
+		"spread_max_radius": _spread_max_radius,
+		"wind": _wind,
 		"sim_hz": SIM_HZ,
 	}
 
@@ -143,6 +177,122 @@ func _make_field(count: int) -> PackedFloat32Array:
 	return field
 
 
+func _init_spread() -> void:
+	var count := SPREAD_GRID.x * SPREAD_GRID.y
+	_spread_state.resize(count)
+	_spread_fuel.resize(count)
+	_spread_burn.resize(count)
+	for z in SPREAD_GRID.y:
+		for x in SPREAD_GRID.x:
+			var i := z * SPREAD_GRID.x + x
+			_spread_state[i] = 0
+			_spread_fuel[i] = _rng.randf_range(0.45, 1.0)
+			_spread_burn[i] = 0.0
+	var source_index := _spread_index_for_world(SOURCE)
+	_spread_state[source_index] = 1
+	_spread_burn[source_index] = SPREAD_BURN_SECONDS
+	_spread_image = Image.create(SPREAD_GRID.x, SPREAD_GRID.y, false, Image.FORMAT_RGBA8)
+	_spread_image.fill(Color(0, 0, 0, 0))
+	_spread_texture = ImageTexture.create_from_image(_spread_image)
+
+
+func _spread_index_for_world(point: Vector3) -> int:
+	var u := clampf((point.x - BOX_MIN.x) / (BOX_MAX.x - BOX_MIN.x), 0.0, 0.9999)
+	var v := clampf((point.z - BOX_MIN.z) / (BOX_MAX.z - BOX_MIN.z), 0.0, 0.9999)
+	var x := int(u * SPREAD_GRID.x)
+	var z := int(v * SPREAD_GRID.y)
+	return z * SPREAD_GRID.x + x
+
+
+func _spread_world(x: int, z: int) -> Vector3:
+	var u := (float(x) + 0.5) / float(SPREAD_GRID.x)
+	var v := (float(z) + 0.5) / float(SPREAD_GRID.y)
+	return Vector3(lerpf(BOX_MIN.x, BOX_MAX.x, u), SOURCE.y,
+		lerpf(BOX_MIN.z, BOX_MAX.z, v))
+
+
+func _refresh_spread_texture() -> void:
+	if _spread_image == null:
+		return
+	for z in SPREAD_GRID.y:
+		for x in SPREAD_GRID.x:
+			var state := _spread_state[z * SPREAD_GRID.x + x]
+			var color := Color(0, 0, 0, 0)
+			if state == 1:
+				color = Color(1.0, 0.08, 0.02, 0.62)
+			elif state == 2:
+				color = Color(0.22, 0.02, 0.01, 0.24)
+			_spread_image.set_pixel(x, z, color)
+	_spread_texture.update(_spread_image)
+
+
+func _tick_spread(delta: float) -> void:
+	var step_count := clampi(ceili(delta / 0.20), 1, 120)
+	var step := minf(delta / float(step_count), 0.20)
+	var gust := 0.22 * sin(age * 0.11)
+	_wind = Vector2(0.8, 0.6).rotated(gust).normalized()
+	for step_index in step_count:
+		var ignite: Array[int] = []
+		for z in SPREAD_GRID.y:
+			for x in SPREAD_GRID.x:
+				var i := z * SPREAD_GRID.x + x
+				if _spread_state[i] != 1:
+					continue
+				for dz in [-1, 0, 1]:
+					for dx in [-1, 0, 1]:
+						if dx == 0 and dz == 0:
+							continue
+						var nx: int = x + int(dx)
+						var nz: int = z + int(dz)
+						if nx < 0 or nz < 0 or nx >= SPREAD_GRID.x or nz >= SPREAD_GRID.y:
+							continue
+						var ni: int = nz * SPREAD_GRID.x + nx
+						if _spread_state[ni] != 0:
+							continue
+						var direction := Vector2(float(dx), float(dz)).normalized()
+						var alignment := maxf(direction.dot(_wind), 0.0)
+						# 顺风头部快、侧翼中等、逆风尾部慢；燃料越多越容易接火。
+						var rate := (0.10 + 1.15 * alignment * alignment) \
+							* _spread_fuel[ni] * 0.95
+						if _rng.randf() < 1.0 - exp(-rate * step):
+							ignite.append(ni)
+				_spread_burn[i] = maxf(_spread_burn[i] - step, 0.0)
+				if _spread_burn[i] <= 0.0:
+					_spread_state[i] = 2
+		for ni in ignite:
+			if _spread_state[ni] == 0:
+				_spread_state[ni] = 1
+				_spread_burn[ni] = SPREAD_BURN_SECONDS * _rng.randf_range(0.8, 1.15)
+	_spread_max_radius = FIRE_START_RADIUS
+	for z in SPREAD_GRID.y:
+		for x in SPREAD_GRID.x:
+			if _spread_state[z * SPREAD_GRID.x + x] == 0:
+				continue
+			_spread_max_radius = maxf(_spread_max_radius,
+				Vector2(_spread_world(x, z).x - SOURCE.x,
+					_spread_world(x, z).z - SOURCE.z).length())
+	radius = minf(FIRE_MAX_RADIUS, _spread_max_radius)
+	_refresh_spread_texture()
+
+
+func _burning_near_world(point: Vector3, extra_radius: float = 0.0) -> bool:
+	if point.x < BOX_MIN.x or point.x > BOX_MAX.x \
+			or point.z < BOX_MIN.z or point.z > BOX_MAX.z:
+		return false
+	var cx := _spread_index_for_world(point) % SPREAD_GRID.x
+	var cz := _spread_index_for_world(point) / SPREAD_GRID.x
+	var reach := 1 + int(ceil(extra_radius / 0.4))
+	for dz in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var x := cx + dx
+			var z := cz + dz
+			if x < 0 or z < 0 or x >= SPREAD_GRID.x or z >= SPREAD_GRID.y:
+				continue
+			if _spread_state[z * SPREAD_GRID.x + x] != 0:
+				return true
+	return false
+
+
 func _index(x: int, y: int, z: int) -> int:
 	return (z * GRID.y + y) * GRID.x + x
 
@@ -155,8 +305,6 @@ func _cell_position(x: int, y: int, z: int) -> Vector3:
 func _step(dt: float) -> void:
 	_time += dt
 	var cell := (BOX_MAX - BOX_MIN) / Vector3(GRID)
-	# 火焰扩张同时扩大热解区；否则相机虽然被“半径”判定烧到，画面里却仍是一小撮。
-	var source_radius := 0.45 + radius * 0.28
 	var source_heat := 1050.0
 
 	# Semi-Lagrangian advection with a cheap buoyant + curl-noise velocity.
@@ -176,20 +324,19 @@ func _step(dt: float) -> void:
 				_fuel_next[i] = _fuel[s]
 				_soot_next[i] = _soot[s]
 
-	# Source injection around the stage fire point.
+	# 火线注入：只在实际燃烧/烧过的 2D 火线网格位置生成 3D 热解区。
 	for z in GRID.z:
 		for y in GRID.y:
 			for x in GRID.x:
 				var p := _cell_position(x, y, z)
-				var flat := Vector2(p.x - SOURCE.x, p.z - SOURCE.z).length()
-				if flat > source_radius or p.y > SOURCE.y + 0.9:
+				if p.y > SOURCE.y + 0.9 or not _burning_near_world(p, 0.22):
 					continue
 				var i := _index(x, y, z)
-				var falloff := 1.0 - clampf(flat / maxf(source_radius, 0.001), 0.0, 1.0)
 				var flicker := 0.72 + 0.28 * sin(_time * 17.0 + p.x * 9.0 + p.z * 7.0)
-				_fuel_next[i] = maxf(_fuel_next[i], (0.45 + falloff * 0.35) * flicker)
-				_temp_next[i] = maxf(_temp_next[i], source_heat + falloff * 220.0)
-				_soot_next[i] = maxf(_soot_next[i], falloff * 0.14 * flicker)
+				var heat := 0.85 + 0.15 * sin(p.x * 4.0 + p.z * 3.0 + _time * 2.0)
+				_fuel_next[i] = maxf(_fuel_next[i], (0.60 + 0.25 * heat) * flicker)
+				_temp_next[i] = maxf(_temp_next[i], source_heat + heat * 220.0)
+				_soot_next[i] = maxf(_soot_next[i], 0.12 * flicker)
 
 	# Mixing-limited burn, cooling and soot transport.
 	for z in GRID.z:
@@ -358,13 +505,13 @@ func _build_flames() -> void:
 	_no_go_zone = MeshInstance3D.new()
 	_no_go_zone.name = "FireNoGoZone"
 	var zone_mesh := PlaneMesh.new()
-	zone_mesh.size = Vector2(30.0, 30.0)
+	zone_mesh.size = Vector2(BOX_MAX.x - BOX_MIN.x, BOX_MAX.z - BOX_MIN.z)
 	_no_go_zone.mesh = zone_mesh
-	_no_go_zone.position = SOURCE + Vector3(0, 0.20, 0)
+	_no_go_zone.position = Vector3((BOX_MIN.x + BOX_MAX.x) * 0.5, 0.20,
+		(BOX_MIN.z + BOX_MAX.z) * 0.5)
 	_no_go_material = ShaderMaterial.new()
 	_no_go_material.shader = preload("res://shaders/fire_no_go_zone.gdshader")
-	_no_go_material.set_shader_parameter("zone_radius", FIRE_START_RADIUS)
-	_no_go_material.set_shader_parameter("zone_size", 30.0)
+	_no_go_material.set_shader_parameter("spread_mask", _spread_texture)
 	_no_go_material.set_shader_parameter("zone_time", age)
 	_no_go_zone.material_override = _no_go_material
 	_no_go_zone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -440,7 +587,6 @@ func _update_volume_uniforms() -> void:
 	if _scorch != null:
 		_scorch.scale = Vector3(radius * 1.35, 1.0, radius * 1.35)
 	if _no_go_material != null:
-		_no_go_material.set_shader_parameter("zone_radius", radius)
 		_no_go_material.set_shader_parameter("zone_time", age)
 
 
