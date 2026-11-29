@@ -39,6 +39,8 @@ var _drag_origin := Vector2.ZERO
 var _seed_label: Label
 var _bones_button: Button
 var _ui_font: Font
+## 树冠的粗略包围球，用来在镜头拉远时把相机推出来（参考没有做，但会钻进树冠）。
+var _canopies: Array = []
 
 
 func _ready() -> void:
@@ -72,8 +74,24 @@ func _process(delta: float) -> void:
 		focus = focus.lerp(Vector3(mid.x, 0.25 + mid.y * 0.6, mid.z),
 			_damp(0.06, delta * 60.0))
 	var offset := Vector3(cos(pitch_c) * sin(yaw), sin(pitch_c), cos(pitch_c) * cos(yaw)) * dist_c
+	offset = _avoid_canopies(focus, offset)
 	camera.position = focus + offset
 	camera.look_at(focus, Vector3.UP)
+
+
+## 相机若落进树冠包围球里，就沿视线往回缩，直到退出来。
+func _avoid_canopies(center: Vector3, offset: Vector3) -> Vector3:
+	for attempt in 6:
+		var probe := center + offset
+		var blocked := false
+		for canopy in _canopies:
+			if probe.distance_to(canopy["center"]) < float(canopy["radius"]):
+				offset *= 0.8
+				blocked = true
+				break
+		if not blocked:
+			return offset
+	return offset
 
 
 # --- 输入 -------------------------------------------------------------------
@@ -263,11 +281,13 @@ func _build_grove() -> void:
 		for k in blobs:
 			var blob := MeshInstance3D.new()
 			blob.name = "Foliage"
-			blob.mesh = _blob_mesh(0.55 + rng.randf() * 0.55, rng, 0.22)
+			var blob_size := 0.55 + rng.randf() * 0.55
+			blob.mesh = _blob_mesh(blob_size, rng, 0.22)
 			blob.material_override = leaf_materials[0 if rng.randf() < 0.5 else 1]
 			blob.position = trunk.position + Vector3(bend + (rng.randf() - 0.5) * 1.1,
 				height - 0.1 + rng.randf() * 0.7, (rng.randf() - 0.5) * 1.1)
 			add_child(blob)
+			_canopies.append({"center": blob.position, "radius": blob_size * 1.15})
 
 	for i in 9:
 		var angle := rng.randf() * TAU
