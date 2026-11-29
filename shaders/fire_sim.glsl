@@ -1,4 +1,4 @@
-﻿#[compute]
+#[compute]
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
@@ -100,8 +100,13 @@ void main() {
 	// Tongues converge as they rise, plus a little lateral sway.
 	v.x += (source.x - uvw.x) * 0.85 * h * dt;
 	v.z += (source.z - uvw.z) * 0.85 * h * dt;
-	v.x += sin(uvw.y * 9.0 + time * 1.9) * 0.30 * h * dt;
-	v.z += cos(uvw.y * 7.0 - time * 1.5) * 0.30 * h * dt;
+	// Rotational flow at the base and stronger, larger-scale sway above.
+	vec2 rel = uvw.xz - source.xz;
+	float swirl = exp(-length(rel) * 3.0);
+	v.x += -rel.y * swirl * 3.0 * dt;
+	v.z += rel.x * swirl * 3.0 * dt;
+	v.x += sin(uvw.y * 5.0 - time * 1.3 + uvw.z * 11.0) * 0.55 * h * dt;
+	v.z += cos(uvw.y * 4.0 + time * 1.1 + uvw.x * 10.0) * 0.55 * h * dt;
 
 	// Curl and vorticity confinement (omega = curl(v), N = grad |omega|).
 	ivec3 xl = max(id - ivec3(1,0,0), ivec3(0));
