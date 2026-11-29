@@ -1,0 +1,334 @@
+extends Node3D
+## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
+## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
+
+const SIZE := 64
+const GROUPS := Vector3i(8, 8, 16)
+const SIM_SHADER := "res://shaders/fire_sim.glsl"
+const DIV_SHADER := "res://shaders/fire_div.glsl"
+const PRESSURE_SHADER := "res://shaders/fire_pressure.glsl"
+const PROJECT_SHADER := "res://shaders/fire_project.glsl"
+const VOLUME_SHADER := preload("res://shaders/fire_compute_volume.gdshader")
+
+var _main_rd: RenderingDevice
+var _rd: RenderingDevice
+var _sim_shader: RID
+var _div_shader: RID
+var _pressure_shader: RID
+var _project_shader: RID
+var _sim_pipeline: RID
+var _div_pipeline: RID
+var _pressure_pipeline: RID
+var _project_pipeline: RID
+var _param_buffer: RID
+var _state_local: Array[RID] = []
+var _state_main: Array[RID] = []
+var _state_wrappers: Array[Texture3DRD] = []
+var _velocity: Array[RID] = []
+var _pressure: Array[RID] = []
+var _divergence: RID
+var _state_current := 0
+var _velocity_current := 0
+var _material: ShaderMaterial
+var _time := 0.0
+var _label: Label
+var _light: OmniLight3D
+var _ready_compute := false
+
+
+func _ready() -> void:
+	_build_scene()
+	_init_compute()
+
+
+func _build_scene() -> void:
+	var world_env := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.01, 0.012, 0.018)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.22, 0.28, 0.38)
+	env.ambient_light_energy = 0.25
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 1.0
+	env.glow_bloom = 0.2
+	env.glow_hdr_threshold = 0.6
+	world_env.environment = env
+	add_child(world_env)
+
+	var floor := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(12, 12)
+	floor.mesh = plane
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.09, 0.08, 0.075)
+	mat.roughness = 1.0
+	floor.material_override = mat
+	add_child(floor)
+
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.075, 0.045, 0.03)
+	wood_mat.roughness = 1.0
+	for index in 4:
+		var log := MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.13
+		mesh.bottom_radius = 0.16
+		mesh.height = 2.1
+		log.mesh = mesh
+		log.material_override = wood_mat
+		log.position = Vector3(0, 0.16, 0)
+		log.rotation_degrees = Vector3(90, index * 45.0, 10.0)
+		add_child(log)
+	for index in 12:
+		var angle := TAU * float(index) / 12.0
+		var stone := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.20 + 0.035 * sin(index * 2.1)
+		sphere.height = sphere.radius * 1.35
+		stone.mesh = sphere
+		var stone_mat := StandardMaterial3D.new()
+		stone_mat.albedo_color = Color(0.18, 0.17, 0.16)
+		stone_mat.roughness = 1.0
+		stone.material_override = stone_mat
+		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
+		add_child(stone)
+
+	_light = OmniLight3D.new()
+	_light.light_color = Color(1.0, 0.38, 0.08)
+	_light.light_energy = 4.0
+	_light.omni_range = 6.0
+	_light.position = Vector3(0, 1.1, 0)
+	add_child(_light)
+
+	_material = ShaderMaterial.new()
+	_material.shader = VOLUME_SHADER
+	var volume := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(1.9, 2.25, 1.9)
+	volume.mesh = box
+	volume.position = Vector3(0, 1.125, 0)
+	volume.material_override = _material
+	volume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(volume)
+
+	var camera := Camera3D.new()
+	camera.position = Vector3(0, 1.35, 3.3)
+	camera.fov = 42.0
+	add_child(camera)
+	camera.look_at(Vector3(0, 0.95, 0))
+
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_label = Label.new()
+	_label.position = Vector2(20, 16)
+	_label.add_theme_font_size_override("font_size", 17)
+	_label.add_theme_color_override("font_color", Color(0.95, 0.75, 0.5))
+	layer.add_child(_label)
+
+
+func _init_compute() -> void:
+	_main_rd = RenderingServer.get_rendering_device()
+	_rd = RenderingServer.create_local_rendering_device()
+	if _main_rd == null or _rd == null:
+		push_error("RenderingDevice unavailable")
+		return
+	var sim := _compile(SIM_SHADER)
+	var div := _compile(DIV_SHADER)
+	var pressure := _compile(PRESSURE_SHADER)
+	var project := _compile(PROJECT_SHADER)
+	if not sim.ok or not div.ok or not pressure.ok or not project.ok:
+		push_error("compute shader compile failed")
+		return
+	_sim_shader = sim.shader
+	_div_shader = div.shader
+	_pressure_shader = pressure.shader
+	_project_shader = project.shader
+	_sim_pipeline = sim.pipeline
+	_div_pipeline = div.pipeline
+	_pressure_pipeline = pressure.pipeline
+	_project_pipeline = project.pipeline
+	_param_buffer = _rd.uniform_buffer_create(32, PackedByteArray())
+
+	for i in 2:
+		var main_tex := _main_rd.texture_create(_format(), RDTextureView.new(), [])
+		_state_main.append(main_tex)
+		_state_local.append(_share_to_local(main_tex))
+		var wrapper := Texture3DRD.new()
+		wrapper.texture_rd_rid = main_tex
+		_state_wrappers.append(wrapper)
+		_velocity.append(_local_texture())
+		_pressure.append(_local_texture())
+	_divergence = _local_texture()
+	_material.set_shader_parameter("fire_state", _state_wrappers[0])
+	_material.set_shader_parameter("blackbody_lut", _make_blackbody_lut())
+	_material.set_shader_parameter("intensity", 1.0)
+	_ready_compute = true
+
+
+func _compile(path: String) -> Dictionary:
+	var source := RDShaderSource.new()
+	source.language = RenderingDevice.SHADER_LANGUAGE_GLSL
+	var code := FileAccess.get_file_as_string(path).replace("#[compute]\n", "")
+	source.set_stage_source(RenderingDevice.SHADER_STAGE_COMPUTE, code)
+	var spirv := _rd.shader_compile_spirv_from_source(source)
+	if not String(spirv.compile_error_compute).is_empty():
+		push_error("%s: %s" % [path, spirv.compile_error_compute])
+		return {"ok": false}
+	var shader := _rd.shader_create_from_spirv(spirv)
+	var pipeline := _rd.compute_pipeline_create(shader)
+	return {"ok": _rd.compute_pipeline_is_valid(pipeline), "shader": shader, "pipeline": pipeline}
+
+
+func _format() -> RDTextureFormat:
+	var fmt := RDTextureFormat.new()
+	fmt.width = SIZE
+	fmt.height = SIZE
+	fmt.depth = SIZE
+	fmt.texture_type = RenderingDevice.TEXTURE_TYPE_3D
+	fmt.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
+		| RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
+		| RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT \
+		| RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT \
+		| RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
+	return fmt
+
+
+func _local_texture() -> RID:
+	return _rd.texture_create(_format(), RDTextureView.new(), [])
+
+
+func _share_to_local(main_tex: RID) -> RID:
+	var fmt := _format()
+	var handle := _main_rd.get_driver_resource(RenderingDevice.DRIVER_RESOURCE_TEXTURE, main_tex, 0)
+	return _rd.texture_create_from_extension(RenderingDevice.TEXTURE_TYPE_3D,
+		fmt.format, 1, fmt.usage_bits, handle, SIZE, SIZE, SIZE, 1)
+
+
+func _uniform_image(binding: int, rid: RID) -> RDUniform:
+	var u := RDUniform.new()
+	u.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	u.binding = binding
+	u.add_id(rid)
+	return u
+
+
+func _uniform_buffer(binding: int, rid: RID) -> RDUniform:
+	var u := RDUniform.new()
+	u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
+	u.binding = binding
+	u.add_id(rid)
+	return u
+
+
+func _shader_of(pipeline: RID) -> RID:
+	# pipelines are created from shaders; keep a map instead of asking the driver
+	return pipeline
+
+
+func _make_sim_set(vel_in: int, vel_out: int, state_in: int, state_out: int) -> RID:
+	var u := [
+		_uniform_image(0, _velocity[vel_in]),
+		_uniform_image(1, _state_local[state_in]),
+		_uniform_image(2, _velocity[vel_out]),
+		_uniform_image(3, _state_local[state_out]),
+		_uniform_buffer(4, _param_buffer),
+	]
+	return _rd.uniform_set_create(u, _sim_shader, 0)
+
+
+func _sim_shader_rid() -> RID:
+	return _sim_pipeline
+
+
+func _make_div_set(vel: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _velocity[vel]), _uniform_image(1, _divergence)
+	], _div_shader, 0)
+
+
+func _make_pressure_set(src: int, dst: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _pressure[src]),
+		_uniform_image(1, _divergence),
+		_uniform_image(2, _pressure[dst])
+	], _pressure_shader, 0)
+
+
+func _make_project_set(vel_in: int, p: int, vel_out: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _velocity[vel_in]),
+		_uniform_image(1, _pressure[p]),
+		_uniform_image(2, _velocity[vel_out])
+	], _project_shader, 0)
+
+
+func _make_blackbody_lut() -> ImageTexture:
+	var image := Image.create(256, 2, false, Image.FORMAT_RGBA8)
+	for i in 256:
+		var t := lerpf(700.0, 3000.0, float(i) / 255.0)
+		var c := _blackbody(t)
+		image.set_pixel(i, 0, c)
+		image.set_pixel(i, 1, Color(c.r * 0.84 + 0.03, c.g * 0.9 + 0.02, c.b + 0.04, 1.0))
+	return ImageTexture.create_from_image(image)
+
+
+func _blackbody(t: float) -> Color:
+	var x := clampf(t, 700.0, 3000.0) / 100.0
+	var r := 255.0
+	var g := 99.4708025861 * log(x) - 161.1195681661
+	var b := 0.0
+	if x > 66.0:
+		r = 329.698727446 * pow(x - 60.0, -0.1332047592)
+		g = 288.1221695283 * pow(x - 60.0, -0.0755148492)
+		b = 255.0
+	elif x > 19.0:
+		b = 138.5177312231 * log(x - 10.0) - 305.0447927307
+	return Color(clampf(r, 0, 255) / 255.0, clampf(g, 0, 255) / 255.0,
+		clampf(b, 0, 255) / 255.0)
+
+
+func _run_pass(list: int, pipeline: RID, set: RID) -> void:
+	_rd.compute_list_bind_compute_pipeline(list, pipeline)
+	_rd.compute_list_bind_uniform_set(list, set, 0)
+	_rd.compute_list_dispatch(list, GROUPS.x, GROUPS.y, GROUPS.z)
+	_rd.compute_list_add_barrier(list)
+
+
+func _process(delta: float) -> void:
+	if not _ready_compute:
+		return
+	_time += delta
+	var dt := minf(delta, 1.0 / 30.0)
+	var params := PackedFloat32Array([dt, _time, 0.18, 1.0, 0.5, 0.10, 0.5, 0.0])
+	_rd.buffer_update(_param_buffer, 0, 32, params.to_byte_array())
+
+	var state_out := 1 - _state_current
+	var vel_out := 1 - _velocity_current
+	_rd.texture_clear(_pressure[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
+	var list := _rd.compute_list_begin()
+	_run_pass(list, _sim_pipeline,
+		_make_sim_set(_velocity_current, vel_out, _state_current, state_out))
+	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
+	var pressure_src := 0
+	var pressure_dst := 1
+	for i in 10:
+		_run_pass(list, _pressure_pipeline, _make_pressure_set(pressure_src, pressure_dst))
+		var tmp := pressure_src
+		pressure_src = pressure_dst
+		pressure_dst = tmp
+	_run_pass(list, _project_pipeline,
+		_make_project_set(vel_out, pressure_src, _velocity_current))
+	_rd.compute_list_end()
+	_rd.submit()
+	_rd.sync()
+
+	_state_current = state_out
+	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
+	if _label != null:
+		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
+	if _light != null:
+		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+

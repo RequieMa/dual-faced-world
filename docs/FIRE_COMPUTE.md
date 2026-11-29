@@ -1,5 +1,8 @@
 # GPU Compute 火焰 Demo
 
+v2（`demo_fire_compute2.tscn`）已经加入 velocity / divergence / 10 次 Jacobi pressure / projection pass；
+v1 保留作为对照。
+
 这是一个独立于主游戏的 RenderingDevice compute 火焰原型：
 
 ```bash
