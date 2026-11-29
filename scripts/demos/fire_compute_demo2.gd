@@ -2,14 +2,13 @@
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
-const SIZE := 96
-const GROUPS := Vector3i(12, 12, 24)
+const SIZE := 64
+const GROUPS := Vector3i(8, 8, 16)
 const SIM_SHADER := "res://shaders/fire_sim.glsl"
 const DIV_SHADER := "res://shaders/fire_div.glsl"
 const PRESSURE_SHADER := "res://shaders/fire_pressure.glsl"
 const PROJECT_SHADER := "res://shaders/fire_project.glsl"
 const CORRECT_SHADER := "res://shaders/fire_correct.glsl"
-const S2_SHADER := "res://shaders/fire_s2.glsl"
 const VOLUME_SHADER := preload("res://shaders/fire_compute_volume.gdshader")
 
 var _main_rd: RenderingDevice
@@ -19,24 +18,18 @@ var _div_shader: RID
 var _pressure_shader: RID
 var _project_shader: RID
 var _correct_shader: RID
-var _s2_shader: RID
 var _sim_pipeline: RID
 var _div_pipeline: RID
 var _pressure_pipeline: RID
 var _project_pipeline: RID
 var _correct_pipeline: RID
-var _s2_pipeline: RID
 var _param_buffer: RID
 var _state_local: Array[RID] = []
 var _state_main: Array[RID] = []
 var _state_wrappers: Array[Texture3DRD] = []
-var _s2_main: Array[RID] = []
-var _s2_local: Array[RID] = []
-var _s2_wrappers: Array[Texture3DRD] = []
 var _velocity: Array[RID] = []
 var _pressure: Array[RID] = []
 var _divergence: RID
-var _s2_current := 0
 var _state_current := 0
 var _velocity_current := 0
 var _material: ShaderMaterial
@@ -77,8 +70,9 @@ func _build_scene() -> void:
 	floor.material_override = mat
 	add_child(floor)
 
-	var wood_mat := ShaderMaterial.new()
-	wood_mat.shader = preload("res://shaders/fire_wood.gdshader")
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.035, 0.020, 0.012)
+	wood_mat.roughness = 1.0
 	for index in 4:
 		var log := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
@@ -97,8 +91,9 @@ func _build_scene() -> void:
 		sphere.radius = 0.20 + 0.035 * sin(index * 2.1)
 		sphere.height = sphere.radius * 1.35
 		stone.mesh = sphere
-		var stone_mat := ShaderMaterial.new()
-		stone_mat.shader = preload("res://shaders/fire_rock.gdshader")
+		var stone_mat := StandardMaterial3D.new()
+		stone_mat.albedo_color = Color(0.11, 0.10, 0.095)
+		stone_mat.roughness = 1.0
 		stone.material_override = stone_mat
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
 		add_child(stone)
@@ -122,9 +117,8 @@ func _build_scene() -> void:
 		add_child(coal)
 
 	var sparks := GPUParticles3D.new()
-	sparks.amount = 1
-	sparks.lifetime = 1.2
-	sparks.visible = false
+	sparks.amount = 48
+	sparks.lifetime = 1.6
 	sparks.position = Vector3(0, 0.18, 0)
 	var spark_process := ParticleProcessMaterial.new()
 	spark_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
@@ -138,7 +132,7 @@ func _build_scene() -> void:
 	spark_process.scale_max = 1.4
 	sparks.process_material = spark_process
 	var spark_mesh := QuadMesh.new()
-	spark_mesh.size = Vector2(0.014, 0.014)
+	spark_mesh.size = Vector2(0.028, 0.028)
 	var spark_mat := StandardMaterial3D.new()
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -163,7 +157,7 @@ func _build_scene() -> void:
 	_material.shader = VOLUME_SHADER
 	var volume := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(2.5, 2.25, 2.5)
+	box.size = Vector3(1.9, 2.25, 1.9)
 	volume.mesh = box
 	volume.position = Vector3(0, 1.125, 0)
 	volume.material_override = _material
@@ -172,7 +166,7 @@ func _build_scene() -> void:
 
 	var camera := Camera3D.new()
 	camera.position = Vector3(0, 1.12, 2.85)
-	camera.fov = 52.0
+	camera.fov = 42.0
 	add_child(camera)
 	camera.look_at(Vector3(0, 0.82, 0))
 
@@ -196,8 +190,7 @@ func _init_compute() -> void:
 	var pressure := _compile(PRESSURE_SHADER)
 	var project := _compile(PROJECT_SHADER)
 	var correct := _compile(CORRECT_SHADER)
-	var s2 := _compile(S2_SHADER)
-	if not sim.ok or not div.ok or not pressure.ok or not project.ok or not correct.ok or not s2.ok:
+	if not sim.ok or not div.ok or not pressure.ok or not project.ok or not correct.ok:
 		push_error("compute shader compile failed")
 		return
 	_sim_shader = sim.shader
@@ -205,13 +198,11 @@ func _init_compute() -> void:
 	_pressure_shader = pressure.shader
 	_project_shader = project.shader
 	_correct_shader = correct.shader
-	_s2_shader = s2.shader
 	_sim_pipeline = sim.pipeline
 	_div_pipeline = div.pipeline
 	_pressure_pipeline = pressure.pipeline
 	_project_pipeline = project.pipeline
 	_correct_pipeline = correct.pipeline
-	_s2_pipeline = s2.pipeline
 	_param_buffer = _rd.uniform_buffer_create(32, PackedByteArray())
 
 	for i in 3:
@@ -224,18 +215,10 @@ func _init_compute() -> void:
 	for i in 2:
 		_velocity.append(_local_texture())
 		_pressure.append(_local_texture())
-		var s2_main := _main_rd.texture_create(_format(), RDTextureView.new(), [])
-		_s2_main.append(s2_main)
-		_s2_local.append(_share_to_local(s2_main))
-		var s2_wrapper := Texture3DRD.new()
-		s2_wrapper.texture_rd_rid = s2_main
-		_s2_wrappers.append(s2_wrapper)
 	_divergence = _local_texture()
 	_material.set_shader_parameter("fire_state", _state_wrappers[0])
-	_material.set_shader_parameter("fire_s2", _s2_wrappers[0])
 	_material.set_shader_parameter("blackbody_lut", _make_blackbody_lut())
 	_material.set_shader_parameter("intensity", 1.0)
-	_material.set_shader_parameter("state_size", Vector3(SIZE, SIZE, SIZE))
 	_ready_compute = true
 
 
@@ -347,16 +330,6 @@ func _make_correct_set(orig: int, forward: int, vel: int, out: int) -> RID:
 	], _correct_shader, 0)
 
 
-func _make_s2_set(state_idx: int, vel_idx: int, s2_in: int, s2_out: int) -> RID:
-	return _rd.uniform_set_create([
-		_uniform_image(0, _state_local[state_idx]),
-		_uniform_image(1, _velocity[vel_idx]),
-		_uniform_image(2, _s2_local[s2_in]),
-		_uniform_image(3, _s2_local[s2_out]),
-		_uniform_buffer(4, _param_buffer),
-	], _s2_shader, 0)
-
-
 func _make_blackbody_lut() -> ImageTexture:
 	var image := Image.create(256, 2, false, Image.FORMAT_RGBA8)
 	for i in 256:
@@ -406,8 +379,6 @@ func _process(delta: float) -> void:
 		_make_sim_set(_velocity_current, vel_out, _state_current, state_forward))
 	_run_pass(list, _correct_pipeline,
 		_make_correct_set(_state_current, state_forward, vel_out, state_corrected))
-	var s2_out := 1 - _s2_current
-	_run_pass(list, _s2_pipeline, _make_s2_set(state_forward, vel_out, _s2_current, s2_out))
 	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
 	var pressure_src := 0
 	var pressure_dst := 1
@@ -423,16 +394,11 @@ func _process(delta: float) -> void:
 	_rd.sync()
 
 	_state_current = state_corrected
-	_s2_current = s2_out
 	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
-	_material.set_shader_parameter("fire_s2", _s2_wrappers[_s2_current])
 	if _label != null:
-		_label.text = "GPU compute fire v2 | 96^3 | velocity + pressure | %.1fs" % _time
+		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
-
-
-
 
 
 

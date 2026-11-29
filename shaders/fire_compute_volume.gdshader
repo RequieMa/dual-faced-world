@@ -1,12 +1,11 @@
-﻿shader_type spatial;
-// GPU compute 閻忣偆鍔?demo 閻ㄥ嫪缍嬬粔顖涜閺屾搫绱伴柌鍥ㄧ壉 compute 閸愭瑥鍤惃?3D 濞撯晛瀹?soot 缁惧湱鎮婇妴?
+shader_type spatial;
+// GPU compute 火焰 demo 的体积渲染：采样 compute 写出的 3D 温度/soot 纹理。
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform sampler3D fire_state : filter_linear, repeat_disable;
-uniform sampler3D fire_s2 : filter_linear, repeat_disable;
 uniform sampler2D blackbody_lut : source_color, filter_linear, repeat_disable;
-uniform vec3 box_min = vec3(-1.25, 0.0, -1.25);
-uniform vec3 box_max = vec3(1.25, 2.25, 1.25);
+uniform vec3 box_min = vec3(-0.95, 0.0, -0.95);
+uniform vec3 box_max = vec3(0.95, 2.25, 0.95);
 uniform vec3 state_size = vec3(64.0, 64.0, 64.0);
 uniform float intensity = 1.0;
 
@@ -78,15 +77,14 @@ void fragment() {
 		discard;
 	}
 
-	const int STEPS = 128;
+	const int STEPS = 72;
 	float dt = (exit - enter) / float(STEPS);
 	vec3 size = box_max - box_min;
 	vec3 accum = vec3(0.0);
 	float trans = 1.0;
-	float jitter = fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453);
 
 	for (int i = 0; i < STEPS; i++) {
-		vec3 p = ro + rd * (enter + (float(i) + jitter) * dt);
+		vec3 p = ro + rd * (enter + (float(i) + 0.5) * dt);
 		vec3 uvw = (p - box_min) / size;
 		// Domain warp gives the reference's larger, sheet-like licks.
 		vec3 warp = vec3(
@@ -94,15 +92,12 @@ void fragment() {
 			fbm3(vec3(p.x * 3.0, p.y * 1.8 - TIME * 1.2, p.z * 3.0)) - 0.5,
 			fbm3(vec3(p.x * 4.0, p.y * 2.2 - TIME * 1.3, p.z * 4.0 + 9.0)) - 0.5) * 0.030;
 		vec4 s = sample_fire_cubic(uvw + warp);
-		vec4 products = texture(fire_s2, uvw);
-		float product_smoke = 0.0 * clamp(products.r, 0.0, 1.0)
-			* smoothstep(0.35, 0.75, uvw.y) * 0.45;
 		float heat = clamp(s.r, 0.0, 1.0);
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float age = clamp(s.a, 0.0, 8.0);
 		float density = soot * 1.0 + fuel * 0.08;
-		// 閸︺劋缍嬬粔顖炲櫚閺嶇兘鍣烽崘宥呭綌娑撯偓鐏炲倻绮忛懞鍌涚濞翠緤绱濋獮璺轰粵闂冨牆鈧厧瀵查敍灞炬寗閸戣櫣浼€閼稿矁鈧奔绗夐弰顖氶挬濠婃垼澹婇崸妞尖偓?
+		// 在体积采样里再叠一层细节湍流，并做阈值化，撕出火舌而不是平滑色块。
 		float detail = fbm3(vec3(p.x * 5.5, p.y * 3.0 - TIME * 2.1, p.z * 5.5));
 		float fine = fbm3(vec3(p.x * 13.0 + 4.0, p.y * 8.0 - TIME * 3.4, p.z * 13.0));
 		density *= mix(0.10, 1.35, detail) * mix(0.35, 1.15, fine);
@@ -113,14 +108,13 @@ void fragment() {
 		vec3 color = texture(blackbody_lut, vec2(heat, 0.75)).rgb;
 		// Young gas (age < ~0.6s) carries the blue CH*/C2* root; older soot is orange.
 		float blue = exp(-age * 2.5) * (1.0 - smoothstep(0.05, 0.28, density)) * 0.55;
-		float smoke = max(smoothstep(0.8, 3.2, age) * (1.0 - smoothstep(0.35, 0.85, heat)),
-			product_smoke * 0.55);
+		float smoke = smoothstep(0.8, 3.2, age) * (1.0 - smoothstep(0.35, 0.85, heat));
 		float core = smoothstep(0.58, 0.92, heat) * (1.0 - smoothstep(0.15, 0.55, age));
 		vec3 emission = color * density * 3.4 * intensity
 			+ vec3(1.0, 0.86, 0.62) * core * density * 2.2
 			+ vec3(0.03, 0.18, 1.0) * blue
-			+ vec3(0.09, 0.055, 0.035) * smoke * 0.35;
-		float sigma = density * 5.0 + smoke * 0.9;
+			+ vec3(0.12, 0.075, 0.045) * smoke * 0.6;
+		float sigma = density * 5.0 + smoke * 0.6;
 		float a = 1.0 - exp(-sigma * dt);
 		accum += emission * a * trans;
 		trans *= 1.0 - a;
@@ -131,8 +125,3 @@ void fragment() {
 	ALBEDO = accum;
 	ALPHA = clamp(length(accum) * 2.5, 0.0, 1.0);
 }
-
-
-
-
-
