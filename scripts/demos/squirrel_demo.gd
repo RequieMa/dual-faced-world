@@ -122,7 +122,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		# 兜底：窗口外松开 / 失焦时 release 可能收不到，按键掩码已经说明是悬停了。
-		if _left_down and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+		# 只在引擎自己也不认为左键按下时才自愈，避免把某些后端 mask=0 的真实拖动清掉。
+		if _left_down and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0 \
+				and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			_left_down = false
 			_drag = false
 		if _left_down:

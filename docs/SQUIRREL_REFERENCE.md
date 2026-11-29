@@ -18,7 +18,7 @@
 | `scenes/demo_squirrel.tscn` | demo 入口 |
 | `shaders/creature_toon.gdshader` | 顶点色三阶卡通；描边复用 `shaders/anime_outline.gdshader` 作 next_pass |
 | `shaders/creature_grove_grid.gdshader` | 地面网格贴花 |
-| `tests/test_glider_creature.gd` | 36 条 headless 断言（genome 复现、骨架、步态、滑翔、IK、翼膜、穿地、demo 结构） |
+| `tests/test_glider_creature.gd` | 55 条 headless 断言（genome 复现、骨架→网格绑定、步态、滑翔、IK、翼膜咬合、输入链路、demo 结构） |
 
 运行：
 
@@ -79,7 +79,7 @@ godot --path . --scene scenes/demo_squirrel.tscn
 
 ## 测试
 
-`tests/test_glider_creature.gd`，52 条断言，headless 跑：
+`tests/test_glider_creature.gd`，55 条断言，headless 跑：
 
 ```bash
 godot --headless --path . --script tests/test_glider_creature.gd
