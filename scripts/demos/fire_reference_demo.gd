@@ -78,7 +78,7 @@ func _ready() -> void:
 		push_error("fire reference: simulation failed to initialise")
 		sim = null
 		return
-	sim.set_params({"intensity": 0.65, "smolder": 0.05, "buoyancy": 40.0, "sootForm": 35.0})
+	sim.set_params({"intensity": 0.65, "smolder": 0.05, "buoyancy": 40.0, "sootForm": 28.0, "turbAmp": 1.1, "vortEps": 9.0})
 	sim.prepare()
 	_attach_simulation()
 	_fill_light_arrays()

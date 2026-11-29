@@ -315,7 +315,7 @@ func _create_buffers(logs: PackedFloat32Array) -> void:
 	_vel_buf = rd.storage_buffer_create(_vel_small.x * _vel_small.y * _vel_small.z * 16,
 		_zero_bytes(_vel_small.x * _vel_small.y * _vel_small.z * 16))
 	_sharpen_buf = rd.uniform_buffer_create(16, _zero_bytes(16))
-	rd.buffer_update(_sharpen_buf, 0, 16, PackedFloat32Array([0.55, 0.0, 0.0, 0.0]).to_byte_array())
+	rd.buffer_update(_sharpen_buf, 0, 16, PackedFloat32Array([0.7, 0.0, 0.0, 0.0]).to_byte_array())
 
 
 func _image(binding: int, rid: RID) -> RDUniform:

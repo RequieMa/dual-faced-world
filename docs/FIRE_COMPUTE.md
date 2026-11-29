@@ -58,7 +58,7 @@ geo(仅首帧或木柴移动) → adv1 → adv2 → curl → forces → sharpen 
 
 `SIM_DEFAULTS` 对齐 `src/sim.js`：`rs=4.7`、`heatOut=7700`、`ignT=550`、`kMix=30`、`expansion=0.7`、`buoyancy=26.8`、`sootForm=25`、`sootOx=30`、`radCool=0.25`、`vortEps=8`、`turbAmp=0.8`。
 
-**但 demo 运行时覆盖了两项**（否则火焰明显偏矮偏碎，见 `docs/FIRE_PARITY.md`）：`buoyancy=40`、`sootForm=35`、`intensity=0.65`。这是经验标定，不是参考默认值。
+**但 demo 运行时覆盖了两项**（否则火焰明显偏矮偏碎，见 `docs/FIRE_PARITY.md`）：`buoyancy=40`、`sootForm=28`、`turbAmp=1.1`、`vortEps=9`、`intensity=0.65`。这是经验标定，不是参考默认值。
 
 在 `96×144×96`（1.25 cm 格）、10 s 模拟时实测：
 
