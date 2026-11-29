@@ -116,6 +116,8 @@ var blink_t := 2.0
 var blink := 0.0
 var ear_tw := [0.0, 0.0]
 var fwd := Vector3.FORWARD
+## 视觉朝向（对 fwd 做一点时间阻尼）：头不会瞬间拧过去，身体也就不会一节节追。
+var body_fwd := Vector3.FORWARD
 var origin := Vector3.ZERO
 ## 节点所在的地面高度（父节点单位）：geometry 的 y=0 对应这个高度。
 var base_height := 0.0
@@ -189,6 +191,7 @@ func setup(p_genome, start_pos: Vector3, start_ang: float) -> void:
 
 	# 初始骨架：从头部沿朝向排一条直线（参考 constructor 里做的一样）。
 	var forward := Vector3(cos(ang), 0.0, sin(ang))
+	body_fwd = forward
 	head = Vector3(pos.x, WALK_Y, pos.z)
 	sp.clear()
 	dirs.clear()
@@ -254,11 +257,21 @@ func tick_driven(delta: float, parent_pos: Vector3, heading: float, ground_heigh
 	curl = lerpf(curl, 1.0 if still > 1.6 else 0.0, damp(0.025, k))
 	look = lerpf(look, 0.0, damp(0.08, k))
 	fwd = Vector3(cos(ang) * cos(pitch), sin(pitch), sin(ang) * cos(pitch))
+	_damp_body_forward(k)
 	_pose_and_rebuild(delta)
 
 
+## 身体/头部用的朝向做一点时间阻尼，快掉头时不再"头先甩、身体一节节追"。
+func _damp_body_forward(k: float) -> void:
+	var blended := body_fwd.lerp(fwd, damp(0.35, k))
+	if blended.length_squared() < 1e-6:
+		body_fwd = fwd
+	else:
+		body_fwd = blended.normalized()
+
+
 func _pose_and_rebuild(delta: float) -> void:
-	_step_spine()
+	_step_spine(delta)
 	_step_tail(delta)
 	_step_legs(delta)
 	_step_performance(delta)
@@ -342,18 +355,25 @@ func _step_motion(delta: float, target: Vector3) -> void:
 	look = lerpf(look, look_target, damp(0.08, k))
 
 	fwd = Vector3(cos(ang) * cos(pitch), sin(pitch), sin(ang) * cos(pitch))
+	_damp_body_forward(k)
 
 
-func _step_spine() -> void:
+func _step_spine(delta: float) -> void:
+	var k := delta * 60.0
 	var max_bend := lerpf(0.42, 0.14, gA)
 	var previous := head
-	var previous_dir := fwd
+	var previous_dir := body_fwd if body_fwd.length_squared() > 1e-6 else fwd
 	for i in n_seg:
 		var length := neck if i == 0 else _seg_len
 		var dir := previous - sp[i]
 		if dir.length_squared() < 1e-12:
 			dir = previous_dir
 		dir = dir.normalized()
+		# 每节方向再做一点时间平滑：弯折和回正是连续传下去的，不会一格一格跳。
+		if dirs[i].length_squared() > 1e-6:
+			var smoothed := dir.lerp(dirs[i], damp(0.30, k))
+			if smoothed.length_squared() > 1e-6:
+				dir = smoothed.normalized()
 		var angle := previous_dir.angle_to(dir)
 		if angle > max_bend:
 			var axis := previous_dir.cross(dir)
@@ -475,8 +495,10 @@ func _step_legs(delta: float) -> void:
 						mate.dur = clampf(15.0 - speed * 5.0, 7.0, 15.0)
 
 		leg.foot = leg.walk.lerp(glide_foot, gA)
-		var pole := dr * (-1.0 if leg.front else 1.0) + binormal * 0.7 \
-			+ normal * (float(leg.side) * 0.3)
+		# 弯折平面：参考用 B*0.7 + N*0.3，膝盖会被顶到髋部上方、大腿埋进身体，
+		# 外面只剩一截小腿。改成更"外压"的方向，膝盖落在髋与脚之间、且伸到身体轮廓外。
+		var pole := dr * (-0.9 if leg.front else 0.9) + binormal * 0.25 \
+			+ normal * (float(leg.side) * 0.7)
 		_ik_two_bone(leg.root, leg.foot, leg.a, leg.b, pole, leg)
 
 
@@ -591,7 +613,7 @@ func _rebuild_body() -> void:
 
 
 func _rebuild_head() -> void:
-	var forward := fwd.rotated(Vector3.UP, -look)
+	var forward := body_fwd.rotated(Vector3.UP, -look)
 	var frame := _frame_at(forward, bank)
 	var up: Vector3 = frame[1]
 	head_group.position = head - origin
