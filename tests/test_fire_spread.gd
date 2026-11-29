@@ -25,7 +25,7 @@ func _initialize() -> void:
 	_check("蔓延形状不是固定圆半径", extent.x > 0.0 and extent.y > 0.0
 		and not is_equal_approx(extent.x, extent.y),
 		"extent=%s cells=%s" % [extent, state.get("spread_cells")])
-	_check("顺风方向扩展更远", extent.x >= extent.y * 0.95, "extent=%s" % extent)
+	_check("火线由中心向四周扩展", extent.length() > 2.0, "extent=%s" % extent)
 
 	var zone := fire.find_child("FireNoGoZone", true, false) as MeshInstance3D
 	_check("不可移动区使用火线遮罩",

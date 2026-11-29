@@ -35,6 +35,14 @@ func _initialize() -> void:
 	_check("随机后的线索仍在舞台安全区",
 		p9.x >= -19.5 and p9.x <= -2.5 and p9.z >= -29.5 and p9.z <= -13.5, str(p9))
 
+	# 无面人的巡逻点必须全部在观察区地图内，不能进入玩家控制室。
+	var all_outside_player_room := true
+	for point in demo.faceless_patrol.waypoints:
+		if (point as Vector3).z > -13.2:
+			all_outside_player_room = false
+	_check("无面人巡逻点不进入玩家房间", all_outside_player_room,
+		str(demo.faceless_patrol.waypoints))
+
 	# 三层搜索圈。
 	var patrol = load(FACELESS_SCRIPT).new()
 	root.add_child(patrol)
@@ -74,6 +82,8 @@ func _initialize() -> void:
 	patrol.tick(0.1)
 	_check("中层进入 dash", String(patrol.get_state()["state"]) == "dash",
 		str(patrol.get_state()))
+	_check("冲刺速度不会超过玩家太多", float(patrol.DASH_SPEED) <= 3.2,
+		str(patrol.DASH_SPEED))
 	var dash_start: Vector3 = patrol.global_position
 	patrol.tick(0.2)
 	_check("dash 有明显位移", patrol.global_position.distance_to(dash_start) > 0.3,

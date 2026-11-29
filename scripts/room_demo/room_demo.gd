@@ -1420,14 +1420,15 @@ func _build_faceless_patrol() -> void:
 	faceless_patrol.name = "FacelessPatrol"
 	_world.add_child(faceless_patrol)
 	var patrol_points := [
-		Vector3(7.0, 0, -3.0), Vector3(0.0, 0, -3.0),
-		Vector3(-5.8, 0, -3.0), Vector3(-6.25, 0, -8.0),
-		Vector3(-6.25, 0, -12.0), Vector3(-6.25, 0, -15.0),
-		Vector3(-8.0, 0, -18.0), Vector3(-2.5, 0, -18.0),
-		Vector3(2.0, 0, -18.0), Vector3(6.0, 0, -18.0),
-		Vector3(2.0, 0, -16.0), Vector3(-5.0, 0, -15.0),
-		Vector3(-6.25, 0, -13.5), Vector3(-5.8, 0, -8.0),
+		Vector3(6.0, 0, -16.0), Vector3(2.0, 0, -18.0),
+		Vector3(-1.0, 0, -18.0), Vector3(-4.0, 0, -18.0),
+		Vector3(-7.0, 0, -21.0), Vector3(-14.0, 0, -26.0),
+		Vector3(-17.0, 0, -20.0), Vector3(-15.0, 0, -15.0),
+		Vector3(-8.0, 0, -16.0), Vector3(-2.5, 0, -18.0),
+		Vector3(2.0, 0, -18.0), Vector3(6.0, 0, -20.0),
+		Vector3(8.0, 0, -17.0),
 	]
+	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(9.2, 0, -13.2))
 	faceless_patrol.setup(patrol_points, player)
 	faceless_patrol.player_caught.connect(_on_faceless_caught)
 

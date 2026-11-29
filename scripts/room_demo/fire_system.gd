@@ -227,7 +227,7 @@ func _refresh_spread_texture() -> void:
 
 
 func _tick_spread(delta: float) -> void:
-	var step_count := clampi(ceili(delta / 0.20), 1, 120)
+	var step_count := clampi(ceili(delta / 0.20), 1, 300)
 	var step := minf(delta / float(step_count), 0.20)
 	var gust := 0.22 * sin(age * 0.11)
 	_wind = Vector2(0.8, 0.6).rotated(gust).normalized()
@@ -252,7 +252,7 @@ func _tick_spread(delta: float) -> void:
 						var direction := Vector2(float(dx), float(dz)).normalized()
 						var alignment := maxf(direction.dot(_wind), 0.0)
 						# 顺风头部快、侧翼中等、逆风尾部慢；燃料越多越容易接火。
-						var rate := (0.10 + 1.15 * alignment * alignment) \
+						var rate := (0.035 + 0.38 * alignment * alignment) \
 							* _spread_fuel[ni] * 0.95
 						if _rng.randf() < 1.0 - exp(-rate * step):
 							ignite.append(ni)

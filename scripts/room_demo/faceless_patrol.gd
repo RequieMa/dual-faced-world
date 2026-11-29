@@ -9,9 +9,9 @@ signal player_caught
 
 const SEARCH_RINGS := [1.2, 2.8, 5.0]
 const ALERT_SECONDS := 5.0
-const PATROL_SPEED := 1.15
-const SLOW_SPEED := 0.55
-const DASH_SPEED := 4.6
+const PATROL_SPEED := 0.95
+const SLOW_SPEED := 0.50
+const DASH_SPEED := 2.8
 const ATTACK_COOLDOWN := 3.0
 
 var waypoints: Array[Vector3] = []
@@ -22,6 +22,9 @@ var caught_count := 0
 
 var _waypoint_index := 0
 var _attack_cooldown := 0.0
+var _nav_min := Vector3(-19.5, 0, -29.0)
+var _nav_max := Vector3(9.2, 0, -13.2)
+var _has_nav_bounds := false
 var _rings: Array[MeshInstance3D] = []
 var _body: MeshInstance3D = null
 var _head: MeshInstance3D = null
@@ -29,6 +32,29 @@ var _head: MeshInstance3D = null
 
 func _ready() -> void:
 	_build_visuals()
+
+
+func set_navigation_bounds(room_min: Vector3, room_max: Vector3) -> void:
+	_nav_min = room_min
+	_nav_max = room_max
+	_has_nav_bounds = true
+	global_position = _clamp_point(global_position)
+
+
+func _clamp_point(point: Vector3) -> Vector3:
+	if not _has_nav_bounds:
+		return point
+	return Vector3(clampf(point.x, _nav_min.x, _nav_max.x), point.y,
+		clampf(point.z, _nav_min.z, _nav_max.z))
+
+
+func _target_is_on_map() -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	if not _has_nav_bounds:
+		return true
+	var p := target.global_position
+	return p.x >= _nav_min.x and p.x <= _nav_max.x and p.z >= _nav_min.z and p.z <= _nav_max.z
 
 
 func setup(points: Array, who: Node3D) -> void:
@@ -71,6 +97,12 @@ func tick(delta: float) -> void:
 	if _attack_cooldown > 0.0:
 		_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
 		return
+	if not _target_is_on_map():
+		# 玩家回到控制室/玩家房间时，无面人不能跨地图追击。
+		state = "patrol"
+		alert_remaining = 0.0
+		_patrol(delta)
+		return
 
 	var distance := _target_distance()
 	if distance <= SEARCH_RINGS[0]:
@@ -107,21 +139,21 @@ func _target_distance() -> float:
 
 
 func _move_toward_target(speed: float, delta: float) -> void:
-	var point := target.global_position
+	var point := _clamp_point(target.global_position)
 	point.y = 0.0
-	global_position = global_position.move_toward(point, speed * delta)
+	global_position = _clamp_point(global_position.move_toward(point, speed * delta))
 
 
 func _patrol(delta: float) -> void:
 	if waypoints.is_empty():
 		return
-	var point := waypoints[_waypoint_index]
+	var point := _clamp_point(waypoints[_waypoint_index])
 	point.y = 0.0
 	if global_position.distance_to(point) <= 0.08:
 		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
-		point = waypoints[_waypoint_index]
+		point = _clamp_point(waypoints[_waypoint_index])
 		point.y = 0.0
-	global_position = global_position.move_toward(point, PATROL_SPEED * delta)
+	global_position = _clamp_point(global_position.move_toward(point, PATROL_SPEED * delta))
 
 
 func _attack() -> void:
