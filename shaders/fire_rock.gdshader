@@ -20,6 +20,11 @@ float noise(vec3 p) {
 	return mix(a, b, f.z);
 }
 
+void vertex() {
+	float n = noise(VERTEX * 7.0);
+	VERTEX += NORMAL * (n - 0.5) * 0.06;
+}
+
 void fragment() {
 	float n = noise(VERTEX * 9.0) * 0.6 + noise(VERTEX * 23.0) * 0.4;
 	ALBEDO = rock_color * (0.65 + n * 0.7);
