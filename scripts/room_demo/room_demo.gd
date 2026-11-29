@@ -149,10 +149,14 @@ func tick(delta: float) -> void:
 	if camera_session != null:
 		camera_session.tick(delta)
 	var npc_delta := minf(delta, 0.2)
+	var faceless_point := Vector3.INF
+	if faceless_patrol != null and is_instance_valid(faceless_patrol):
+		faceless_point = faceless_patrol.global_position
 	for npc in npcs:
 		if is_instance_valid(npc):
 			if fire_system != null:
 				npc.set_fire_sources(fire_system.get_fire_points())
+			npc.set_faceless_threat(faceless_point)
 			npc.tick(npc_delta, _clues)
 	for squirrel in squirrels:
 		if is_instance_valid(squirrel):
@@ -1393,7 +1397,7 @@ func _build_npcs() -> void:
 	_world.add_child(reckless)
 	reckless.set_navigation_bounds(Vector3(-19, 0, -29), Vector3(-3, 0, -14))
 	# 固定跑向舞台右侧门洞附近，避免在火里左右换目标打转。
-	reckless.set_fire_escape_target(Vector3(-2.8, 0, -17.5))
+	reckless.set_fire_escape_target(Vector3(-4.5, 0, -17.5))
 	reckless.clue_collected.connect(_on_clue_collected)
 	var chicken := AVATAR_LOADER.load_avatar(CHICKEN_GLB, 1.72, 180.0)
 	if chicken != null:

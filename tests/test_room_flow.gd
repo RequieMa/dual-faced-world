@@ -40,9 +40,11 @@ func _initialize() -> void:
 	root.add_child(patrol)
 	var target := Node3D.new()
 	root.add_child(target)
-	target.global_position = Vector3(6.0, 0.0, 0.0)
-	patrol.setup([Vector3.ZERO], target)
+	target.global_position = Vector3(4.5, 0.0, 0.0)
+	patrol.setup([Vector3.ZERO, Vector3(0.0, 0.0, 5.0)], target)
 	patrol.global_position = Vector3.ZERO
+	var caught := [false]
+	patrol.player_caught.connect(func() -> void: caught[0] = true)
 	_check("无面人有三层搜索圈", patrol.get_ring_radii().size() == 3,
 		str(patrol.get_ring_radii()))
 	_check("三层由内到外递增", patrol.get_ring_radii()[0] < patrol.get_ring_radii()[1]
@@ -52,6 +54,7 @@ func _initialize() -> void:
 	patrol.tick(0.1)
 	_check("外层先进入 alert", String(patrol.get_state()["state"]) == "alert",
 		str(patrol.get_state()))
+
 	var alert_pos: Vector3 = patrol.global_position
 	patrol.tick(4.5)
 	_check("alert 期间不移动", patrol.global_position.is_equal_approx(alert_pos),
@@ -66,7 +69,8 @@ func _initialize() -> void:
 		< slow_start.distance_to(target.global_position), str(patrol.global_position))
 
 	# 中层：朝玩家冲刺。
-	target.global_position = Vector3(3.0, 0.0, 0.0)
+	patrol.reset_patrol()
+	target.global_position = Vector3(2.0, 0.0, 0.0)
 	patrol.tick(0.1)
 	_check("中层进入 dash", String(patrol.get_state()["state"]) == "dash",
 		str(patrol.get_state()))
@@ -76,13 +80,20 @@ func _initialize() -> void:
 		str(patrol.global_position))
 
 	# 内层：攻击并发出 caught。
-	var caught := [false]
-	patrol.player_caught.connect(func() -> void: caught[0] = true)
-	target.global_position = Vector3(1.0, 0.0, 0.0)
+	target.global_position = Vector3(0.8, 0.0, 0.0)
 	patrol.tick(0.1)
 	_check("内层进入 attack", String(patrol.get_state()["state"]) == "attack",
 		str(patrol.get_state()))
 	_check("内层攻击发出 player_caught", caught[0], str(patrol.get_state()))
+
+	# 玩家在搜索圈外时，无面人必须沿地图巡逻点行走。
+	target.global_position = Vector3(20.0, 0.0, 20.0)
+	patrol.reset_patrol()
+	var patrol_start: Vector3 = patrol.global_position
+	patrol.tick(0.6)
+	_check("搜索圈外无面人会巡逻移动",
+		patrol.global_position.distance_to(patrol_start) > 0.15,
+		str(patrol.global_position))
 
 	patrol.queue_free()
 	target.queue_free()

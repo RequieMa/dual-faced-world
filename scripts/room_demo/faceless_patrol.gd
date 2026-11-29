@@ -7,7 +7,7 @@ extends CharacterBody3D
 
 signal player_caught
 
-const SEARCH_RINGS := [1.5, 3.6, 6.2]
+const SEARCH_RINGS := [1.2, 2.8, 5.0]
 const ALERT_SECONDS := 5.0
 const PATROL_SPEED := 1.15
 const SLOW_SPEED := 0.55
@@ -117,9 +117,11 @@ func _patrol(delta: float) -> void:
 		return
 	var point := waypoints[_waypoint_index]
 	point.y = 0.0
-	global_position = global_position.move_toward(point, PATROL_SPEED * delta)
 	if global_position.distance_to(point) <= 0.08:
 		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
+		point = waypoints[_waypoint_index]
+		point.y = 0.0
+	global_position = global_position.move_toward(point, PATROL_SPEED * delta)
 
 
 func _attack() -> void:

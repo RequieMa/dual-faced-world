@@ -24,6 +24,7 @@ const STATE_SEARCH := "search"
 const ARRIVE_EPSILON := 0.08
 const AUTO_SEEK_RADIUS := 2.0
 const FIRE_AVOID_RADIUS := 4.2
+const FACELESS_THREAT_RADIUS := 6.0
 const WALL_CLEARANCE := 1.2
 const MAX_STATIONARY_SECONDS := 5.0
 const NPC_ACCEL := 5.0
@@ -59,10 +60,16 @@ var _fire_fleeing := false
 var _fire_flee_target := Vector3.INF
 var _fire_escape_target := Vector3.INF
 var _fire_escape_index := 0
+var _faceless_threat := Vector3.INF
+var _faceless_flee_target := Vector3.INF
+var _faceless_fleeing := false
+var _faceless_escape_index := 0
 var _nav_min := Vector3.ZERO
 var _nav_max := Vector3.ZERO
 var _has_nav_bounds := false
 var _stationary_time := 0.0
+var _unstuck_target := Vector3.INF
+var _unstuck_time := 0.0
 var _visual_built := false
 
 var _visual_root: Node3D = null
@@ -147,6 +154,14 @@ func tick(delta: float, clues: Array) -> void:
 		_after_move(before, delta)
 		_update_walk_animation(delta)
 		return
+	if _tick_faceless_avoidance(delta):
+		_after_move(before, delta)
+		_update_walk_animation(delta)
+		return
+	if _tick_unstuck(delta):
+		_after_move(before, delta)
+		_update_walk_animation(delta)
+		return
 	match state:
 		STATE_WANDER:
 			_tick_wander(delta, clues)
@@ -219,6 +234,8 @@ func _accept_signal(point: Vector3, now: float) -> bool:
 	_signal_active = true
 	_seeking_clue_id = ""
 	_stationary_time = 0.0
+	_unstuck_target = Vector3.INF
+	_unstuck_time = 0.0
 	_set_state(STATE_SEEK)
 	return true
 
@@ -302,6 +319,7 @@ func get_state() -> Dictionary:
 		"wasted_signals": _wasted,
 		"ignoring": is_ignoring_signals(),
 		"fire_fleeing": _fire_fleeing,
+		"faceless_fleeing": _faceless_fleeing,
 		"stationary_time": _stationary_time,
 		"has_nav_bounds": _has_nav_bounds,
 		"vision_range": vision_range,
@@ -421,6 +439,15 @@ func _move_toward(point: Vector3, move_speed: float, delta: float,
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if moved < 0.0001:
 		velocity = Vector3.ZERO
+		# 墙角/道具角卡住时，先沿侧向脱困，而不是原地重复撞同一个角。
+		var side := Vector3(-direction.z, 0.0, direction.x)
+		if _unstuck_target != Vector3.INF and side.dot(_unstuck_target - global_position) < 0.0:
+			side = -side
+		_unstuck_target = _clamp_target(global_position + side * 1.8)
+		if _unstuck_target.distance_to(global_position) < 0.2:
+			_unstuck_target = _clamp_target(global_position - side * 1.8)
+		if state == STATE_WANDER or state == STATE_PAUSE:
+			_unstuck_time = 0.9
 		return true
 	return distance - moved <= ARRIVE_EPSILON
 
@@ -481,6 +508,59 @@ func _tick_fire_avoidance(delta: float) -> bool:
 			_fire_flee_target = _best_fire_escape_target(nearest)
 	_move_toward(_fire_flee_target, maxf(speed * 1.6, 1.8), delta,
 		_fire_escape_target != Vector3.INF)
+	return true
+
+
+func set_faceless_threat(point: Vector3) -> void:
+	_faceless_threat = point
+	if point == Vector3.INF:
+		_faceless_fleeing = false
+		_faceless_flee_target = Vector3.INF
+
+
+func _tick_faceless_avoidance(delta: float) -> bool:
+	if _faceless_threat == Vector3.INF:
+		_faceless_fleeing = false
+		return false
+	var distance := global_position.distance_to(_faceless_threat)
+	if distance > FACELESS_THREAT_RADIUS:
+		_faceless_fleeing = false
+		_faceless_flee_target = Vector3.INF
+		return false
+	_faceless_fleeing = true
+	if _faceless_flee_target == Vector3.INF \
+			or global_position.distance_to(_faceless_flee_target) < 0.35:
+		_faceless_flee_target = _best_faceless_escape_target()
+	_move_toward(_faceless_flee_target, maxf(speed * 1.7, 1.4), delta)
+	return true
+
+
+func _best_faceless_escape_target() -> Vector3:
+	var candidates: Array[Vector3] = []
+	candidates.append(Vector3((_nav_min.x + _nav_max.x) * 0.5,
+		global_position.y, (_nav_min.z + _nav_max.z) * 0.5))
+	for point in _waypoints:
+		candidates.append(_clamp_target(Vector3(point.x, global_position.y, point.z)))
+	var away := global_position - _faceless_threat
+	away.y = 0.0
+	if away.length() > 0.05:
+		candidates.append(_clamp_target(global_position + away.normalized() * 3.0))
+	if candidates.is_empty():
+		return _clamp_target(global_position + Vector3(1, 0, 0) * 3.0)
+	candidates.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+		return a.distance_to(_faceless_threat) > b.distance_to(_faceless_threat))
+	return candidates[0]
+
+
+func _tick_unstuck(delta: float) -> bool:
+	if _unstuck_time <= 0.0 or _unstuck_target == Vector3.INF:
+		return false
+	_unstuck_time = maxf(_unstuck_time - delta, 0.0)
+	var current := _unstuck_target
+	var done := _move_toward(current, maxf(speed, 1.0), delta)
+	if done and _unstuck_target == current:
+		_unstuck_target = Vector3.INF
+		_unstuck_time = 0.0
 	return true
 
 

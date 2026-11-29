@@ -54,6 +54,9 @@ func _initialize() -> void:
 		demo.feeds[3]["camera"].global_position.y < 3.05
 		and demo.feeds[3]["camera"].global_position.z > -12.9,
 		str(demo.feeds[3]["camera"].global_position))
+	var zone := demo.fire_system.find_child("FireNoGoZone", true, false) as MeshInstance3D
+	_check("火焰不可移动区有红色标记",
+		zone != null and zone.material_override is ShaderMaterial)
 
 	demo.queue_free()
 	_report()

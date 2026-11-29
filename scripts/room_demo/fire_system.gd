@@ -41,6 +41,8 @@ var _flames: Array[MeshInstance3D] = []
 var _light: OmniLight3D = null
 var _embers: GPUParticles3D = null
 var _scorch: MeshInstance3D = null
+var _no_go_zone: MeshInstance3D = null
+var _no_go_material: ShaderMaterial = null
 var _audio: AudioStreamPlayer3D = null
 var _audio_stream: AudioStreamWAV = null
 var _rng := RandomNumberGenerator.new()
@@ -351,6 +353,22 @@ func _build_flames() -> void:
 	_scorch.material_override = scorch_mat
 	_scorch.position = SOURCE + Vector3(0, 0.025, 0)
 	add_child(_scorch)
+
+	# 火焰不可进入区域：红色、带噪声边缘的地面禁区，和火半径同步扩张。
+	_no_go_zone = MeshInstance3D.new()
+	_no_go_zone.name = "FireNoGoZone"
+	var zone_mesh := PlaneMesh.new()
+	zone_mesh.size = Vector2(30.0, 30.0)
+	_no_go_zone.mesh = zone_mesh
+	_no_go_zone.position = SOURCE + Vector3(0, 0.20, 0)
+	_no_go_material = ShaderMaterial.new()
+	_no_go_material.shader = preload("res://shaders/fire_no_go_zone.gdshader")
+	_no_go_material.set_shader_parameter("zone_radius", FIRE_START_RADIUS)
+	_no_go_material.set_shader_parameter("zone_size", 30.0)
+	_no_go_material.set_shader_parameter("zone_time", age)
+	_no_go_zone.material_override = _no_go_material
+	_no_go_zone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_no_go_zone)
 	_build_embers()
 
 
@@ -421,6 +439,9 @@ func _update_volume_uniforms() -> void:
 		_embers.amount_ratio = clampf(0.25 + intensity * 0.75, 0.0, 1.0)
 	if _scorch != null:
 		_scorch.scale = Vector3(radius * 1.35, 1.0, radius * 1.35)
+	if _no_go_material != null:
+		_no_go_material.set_shader_parameter("zone_radius", radius)
+		_no_go_material.set_shader_parameter("zone_time", age)
 
 
 func _build_audio() -> void:
