@@ -49,6 +49,28 @@ func _run_tests() -> void:
 		_check("模型网格真的建出来了", int(creature.body_vertex_count()) > 1000,
 			str(creature.body_vertex_count()))
 
+	# --- 尺寸按实际线索 primitive 推导（舞台比例再变也不会脱节）--------------
+	var big_item := Node3D.new()
+	root.add_child(big_item)
+	var big_mesh := MeshInstance3D.new()
+	var big_box := BoxMesh.new()
+	big_box.size = Vector3(0.52, 0.4, 0.52)
+	big_mesh.mesh = big_box
+	big_item.add_child(big_mesh)
+	var sized_squirrel = squirrel_script.new()
+	root.add_child(sized_squirrel)
+	var big_items: Array[Node3D] = [big_item]
+	sized_squirrel.setup(Vector3(-4, 0, -4), Vector3(4, 2.6, 4), 23, big_items)
+	var sized_creature = _find_creature(sized_squirrel)
+	_check("模型按线索实际尺寸缩放",
+		sized_creature != null and is_equal_approx(float(sized_creature.scale.x),
+			0.52 / float(squirrel_script.NATURAL_LENGTH)),
+		"" if sized_creature == null else "scale=%s target=%s aabb=%s" % [
+			sized_creature.scale.x, sized_squirrel._target_size,
+			big_mesh.get_aabb().size])
+	sized_squirrel.queue_free()
+	big_item.queue_free()
+
 	var start: Vector3 = squirrel.global_position
 	for i in 12:
 		squirrel.tick(0.1)
@@ -112,15 +134,9 @@ func _run_tests() -> void:
 
 
 ## 动态模型挂在飞鼠的父节点下（视觉自己写父坐标系里的位置，逻辑留在飞鼠节点上）。
+## 场上可能有多只飞鼠，必须按飞鼠自己的句柄取，不能按父节点搜。
 func _find_creature(squirrel: Node) -> Node:
-	var host := squirrel.get_parent()
-	if host == null:
-		return null
-	var creature_script = load(CREATURE_SCRIPT)
-	for node in host.find_children("*", "Node3D", true, false):
-		if node.get_script() == creature_script:
-			return node
-	return null
+	return squirrel.get_creature()
 
 
 func _check(label: String, condition: bool, detail: String = "") -> void:

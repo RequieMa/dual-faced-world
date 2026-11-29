@@ -56,6 +56,8 @@ var _panic_near := false
 var _creature = null
 var _creature_scale := 1.0
 var _heading := 0.0
+## 实际采用的体长：优先按叼得动的线索 primitive 量出来，量不到才用 SIZE。
+var _target_size := SIZE
 
 
 func setup(bounds_min: Vector3, bounds_max: Vector3, seed_value: int,
@@ -64,12 +66,38 @@ func setup(bounds_min: Vector3, bounds_max: Vector3, seed_value: int,
 	room_max = bounds_max
 	carryables = carryable_items
 	_rng.seed = seed_value
+	_target_size = _measure_target_size(carryable_items)
 	position = Vector3(
 		_rng.randf_range(room_min.x + 0.4, room_max.x - 0.4),
 		FLOOR_Y,
 		_rng.randf_range(room_min.z + 0.4, room_max.z - 0.4))
 	_build_creature()
 	_pick_target()
+
+
+## 舞台比例/线索尺寸以后再变，飞鼠也会跟着缩放，不会和道具脱节。
+func _measure_target_size(items: Array[Node3D]) -> float:
+	for item in items:
+		if item == null or not is_instance_valid(item):
+			continue
+		var visual := _first_visual(item)
+		if visual == null:
+			continue
+		var size: Vector3 = visual.get_aabb().size * visual.global_transform.basis.get_scale()
+		var widest := maxf(size.x, maxf(size.y, size.z))
+		if widest > 0.01:
+			return widest
+	return SIZE
+
+
+func _first_visual(node: Node) -> VisualInstance3D:
+	if node is VisualInstance3D:
+		return node as VisualInstance3D
+	for child in node.get_children():
+		var found := _first_visual(child)
+		if found != null:
+			return found
+	return null
 
 
 func tick(delta: float) -> void:
@@ -141,7 +169,7 @@ func get_state() -> Dictionary:
 
 
 func _build_creature() -> void:
-	_creature_scale = SIZE / NATURAL_LENGTH
+	_creature_scale = _target_size / NATURAL_LENGTH
 	_heading = 0.0
 	_creature = CREATURE_SCRIPT.new()
 	_creature.name = "SquirrelCreature"
@@ -179,6 +207,11 @@ func _update_creature(delta: float) -> void:
 	_creature.tick_driven(delta, local_position, _heading, FLOOR_Y,
 		height_above_floor * inverse_scale + CREATURE_SCRIPT.WALK_Y,
 		1.0 if gliding_now else 0.0, _speed * inverse_scale)
+
+
+## 视觉模型句柄（调试/测试用）。
+func get_creature() -> Node:
+	return _creature
 
 
 func _exit_tree() -> void:
