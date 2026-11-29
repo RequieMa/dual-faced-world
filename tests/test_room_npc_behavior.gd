@@ -7,7 +7,7 @@ extends SceneTree
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const NPC_SCRIPT := "res://scripts/room_demo/npc_actor.gd"
-const EXPECTED_CHECKS := 38
+const EXPECTED_CHECKS := 40
 
 var _failures: Array[String] = []
 var _checks: int = 0
@@ -127,6 +127,18 @@ func _initialize() -> void:
 	_check("状态含视锥参数", float(state.get("vision_range", 0.0)) > 0.0
 		and float(state.get("vision_half_angle", 0.0)) > 0.0, str(state))
 	_check("状态含扫视角度", state.has("look_yaw") and state.has("look_pitch"), str(state))
+
+	var threat_npc = load(NPC_SCRIPT).new()
+	root.add_child(threat_npc)
+	threat_npc.configure("npc_threat", "reckless", Vector3(0, 0, 0), [Vector3(0, 0, 0)])
+	threat_npc.set_faceless_threat(Vector3(1.0, 0, 0))
+	var threat_start: Vector3 = threat_npc.global_position
+	threat_npc.tick(0.2, [])
+	_check("NPC 会感知无面人并进入躲避",
+		bool(threat_npc.get_state().get("faceless_fleeing", false)), str(threat_npc.get_state()))
+	_check("NPC 会朝远离无面人的方向移动",
+		threat_npc.global_position.x < threat_start.x, str(threat_npc.global_position))
+	threat_npc.free()
 
 	demo.free()
 	isolated.free()
