@@ -1,4 +1,4 @@
-extends Node3D
+﻿extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -76,12 +76,12 @@ func _build_scene() -> void:
 	for index in 4:
 		var log := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
-		mesh.top_radius = 0.13
-		mesh.bottom_radius = 0.16
-		mesh.height = 2.1
+		mesh.top_radius = 0.18
+		mesh.bottom_radius = 0.22
+		mesh.height = 2.5
 		log.mesh = mesh
 		log.material_override = wood_mat
-		log.position = Vector3(0, 0.16, 0)
+		log.position = Vector3(0, 0.18, 0)
 		log.rotation_degrees = Vector3(90, index * 45.0, 10.0)
 		add_child(log)
 	for index in 12:
@@ -98,9 +98,9 @@ func _build_scene() -> void:
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
 		add_child(stone)
 
-	# 煤床/余烬：参考场景里火光的重要来源。
+	# Embers under the logs.
 	for index in 14:
-		var angle := TAU * float(index) / 14.0 + 0.3
+		var coal_angle := TAU * float(index) / 14.0 + 0.3
 		var coal := MeshInstance3D.new()
 		var coal_mesh := SphereMesh.new()
 		coal_mesh.radius = 0.035 + 0.025 * (index % 3)
@@ -112,8 +112,8 @@ func _build_scene() -> void:
 		coal_mat.emission = Color(1.0, 0.18, 0.015)
 		coal_mat.emission_energy_multiplier = 3.0
 		coal.material_override = coal_mat
-		coal.position = Vector3(cos(angle) * (0.12 + 0.05 * (index % 4)),
-			0.055, sin(angle) * (0.12 + 0.05 * (index % 4)))
+		coal.position = Vector3(cos(coal_angle) * (0.12 + 0.05 * (index % 4)),
+			0.055, sin(coal_angle) * (0.12 + 0.05 * (index % 4)))
 		add_child(coal)
 
 	var sparks := GPUParticles3D.new()
@@ -165,10 +165,10 @@ func _build_scene() -> void:
 	add_child(volume)
 
 	var camera := Camera3D.new()
-	camera.position = Vector3(0, 1.35, 3.3)
+	camera.position = Vector3(0, 1.12, 2.85)
 	camera.fov = 42.0
 	add_child(camera)
-	camera.look_at(Vector3(0, 0.95, 0))
+	camera.look_at(Vector3(0, 0.82, 0))
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -398,4 +398,6 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
+
 

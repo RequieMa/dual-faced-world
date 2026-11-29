@@ -1,4 +1,4 @@
-#[compute]
+﻿#[compute]
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
@@ -133,15 +133,18 @@ void main() {
 	// alpha tracks gas age (seconds); reset at the source.
 	s.a = min(s.a + dt, 8.0);
 
-	float source_r = 0.072 + 0.020 * sin(time * 2.3);
-	vec2 c1 = source.xz + vec2(-0.115, 0.030);
-	vec2 c2 = source.xz + vec2(0.115, -0.035);
-	vec2 c3 = source.xz + vec2(0.005, 0.095);
-	float source_mask = max(1.0 - smoothstep(source_r * 0.22, source_r, length(uvw.xz - source.xz)),
-		max(1.0 - smoothstep(source_r * 0.20, source_r * 0.78, length(uvw.xz - c1)),
-		max(1.0 - smoothstep(source_r * 0.20, source_r * 0.72, length(uvw.xz - c2)),
-			1.0 - smoothstep(source_r * 0.18, source_r * 0.65, length(uvw.xz - c3)))));
-	source_mask *= 1.0 - smoothstep(0.02, 0.22, uvw.y);
+	// A ring of vents under the logs, each slightly offset and animated,
+	// so the flame base is wide and the tongues merge instead of three jets.
+	float source_r = 0.058 + 0.014 * sin(time * 2.3);
+	float source_mask = 0.0;
+	for (int i = 0; i < 9; i++) {
+		float a = time * 0.18 + float(i) * 0.897;
+		float rr = 0.205 + 0.040 * sin(time * 0.9 + float(i) * 1.7);
+		vec2 center = source.xz + vec2(cos(a), sin(a)) * rr;
+		float m = 1.0 - smoothstep(source_r * 0.24, source_r, length(uvw.xz - center));
+		source_mask = max(source_mask, m);
+	}
+	source_mask *= 1.0 - smoothstep(0.02, 0.20, uvw.y);
 	s.z = max(s.z, source_mask * 0.82 * intensity);
 	s.x = max(s.x, source_mask * 0.62 * intensity);
 	s.y = max(s.y, source_mask * (0.18 + 0.20 * n) * intensity);
@@ -165,4 +168,5 @@ void main() {
 	imageStore(state_out, id, s);
 	imageStore(vel_out, id, vec4(v, 0.0));
 }
+
 

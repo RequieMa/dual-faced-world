@@ -86,17 +86,22 @@ void fragment() {
 	for (int i = 0; i < STEPS; i++) {
 		vec3 p = ro + rd * (enter + (float(i) + 0.5) * dt);
 		vec3 uvw = (p - box_min) / size;
-		vec4 s = sample_fire_cubic(uvw);
+		// Domain warp gives the reference's larger, sheet-like licks.
+		vec3 warp = vec3(
+			fbm3(vec3(p.x * 4.0 + 2.0, p.y * 2.4 - TIME * 1.4, p.z * 4.0)) - 0.5,
+			fbm3(vec3(p.x * 3.0, p.y * 1.8 - TIME * 1.2, p.z * 3.0)) - 0.5,
+			fbm3(vec3(p.x * 4.0, p.y * 2.2 - TIME * 1.3, p.z * 4.0 + 9.0)) - 0.5) * 0.030;
+		vec4 s = sample_fire_cubic(uvw + warp);
 		float heat = clamp(s.r, 0.0, 1.0);
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float age = clamp(s.a, 0.0, 8.0);
 		float density = soot * 1.0 + fuel * 0.08;
 		// 在体积采样里再叠一层细节湍流，并做阈值化，撕出火舌而不是平滑色块。
-		float detail = fbm3(vec3(p.x * 9.0, p.y * 5.0 - TIME * 2.7, p.z * 9.0));
-		float fine = fbm3(vec3(p.x * 19.0 + 4.0, p.y * 11.0 - TIME * 4.1, p.z * 19.0));
-		density *= mix(0.10, 1.25, detail) * mix(0.35, 1.10, fine);
-		density = smoothstep(0.015, 0.22, density);
+		float detail = fbm3(vec3(p.x * 5.5, p.y * 3.0 - TIME * 2.1, p.z * 5.5));
+		float fine = fbm3(vec3(p.x * 13.0 + 4.0, p.y * 8.0 - TIME * 3.4, p.z * 13.0));
+		density *= mix(0.10, 1.35, detail) * mix(0.35, 1.15, fine);
+		density = smoothstep(0.010, 0.20, density);
 		if (density < 0.002 || heat < 0.01) {
 			continue;
 		}
@@ -104,7 +109,9 @@ void fragment() {
 		// Young gas (age < ~0.6s) carries the blue CH*/C2* root; older soot is orange.
 		float blue = exp(-age * 2.5) * (1.0 - smoothstep(0.05, 0.28, density)) * 0.55;
 		float smoke = smoothstep(0.8, 3.2, age) * (1.0 - smoothstep(0.35, 0.85, heat));
+		float core = smoothstep(0.58, 0.92, heat) * (1.0 - smoothstep(0.15, 0.55, age));
 		vec3 emission = color * density * 3.4 * intensity
+			+ vec3(1.0, 0.86, 0.62) * core * density * 2.2
 			+ vec3(0.03, 0.18, 1.0) * blue
 			+ vec3(0.12, 0.075, 0.045) * smoke * 0.6;
 		float sigma = density * 5.0 + smoke * 0.6;
