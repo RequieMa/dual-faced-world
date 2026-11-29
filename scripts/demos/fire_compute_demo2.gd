@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -70,9 +70,8 @@ func _build_scene() -> void:
 	floor.material_override = mat
 	add_child(floor)
 
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.035, 0.020, 0.012)
-	wood_mat.roughness = 1.0
+	var wood_mat := ShaderMaterial.new()
+	wood_mat.shader = preload("res://shaders/fire_wood.gdshader")
 	for index in 4:
 		var log := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
@@ -91,9 +90,8 @@ func _build_scene() -> void:
 		sphere.radius = 0.20 + 0.035 * sin(index * 2.1)
 		sphere.height = sphere.radius * 1.35
 		stone.mesh = sphere
-		var stone_mat := StandardMaterial3D.new()
-		stone_mat.albedo_color = Color(0.11, 0.10, 0.095)
-		stone_mat.roughness = 1.0
+		var stone_mat := ShaderMaterial.new()
+		stone_mat.shader = preload("res://shaders/fire_rock.gdshader")
 		stone.material_override = stone_mat
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
 		add_child(stone)
@@ -225,7 +223,8 @@ func _init_compute() -> void:
 func _compile(path: String) -> Dictionary:
 	var source := RDShaderSource.new()
 	source.language = RenderingDevice.SHADER_LANGUAGE_GLSL
-	var code := FileAccess.get_file_as_string(path).replace("#[compute]\n", "")
+	var code := FileAccess.get_file_as_string(path)
+	code = code.replace("#[compute]\r\n", "").replace("#[compute]\n", "")
 	source.set_stage_source(RenderingDevice.SHADER_STAGE_COMPUTE, code)
 	var spirv := _rd.shader_compile_spirv_from_source(source)
 	if not String(spirv.compile_error_compute).is_empty():
