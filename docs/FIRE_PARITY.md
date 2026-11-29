@@ -39,7 +39,7 @@ Our demo: `scenes/demo_fire_compute2.tscn`
 
 - v2 scene: `scenes/demo_fire_compute2.tscn`
 - v1 scene: `scenes/demo_fire_compute.tscn`
-- v2 screenshot (local): `%APPDATA%/Godot/app_userdata/二面世界 - Dual-Faced World/fire_smoke_particles.png`
+- v2 screenshot (local): `%APPDATA%/Godot/app_userdata/二面世界 - Dual-Faced World/fire_smoke2.png`
 - current tests: `tests/run_all.gd` → 30 suites PASS
 
 ## Conclusion
@@ -48,3 +48,6 @@ The Godot compute/volume pipeline is real and working, and now includes
 velocity/pressure/MacCormack/vorticity/S2/ACES. It is still **not** a faithful
 replication of the reference renderer: the remaining gap is the full multigrid
 solver, the SDF scene/light bounce, and the wide curling flame sheets.
+
+Do not claim parity or integrate this into the main stage until a screenshot
+comparison against the reference has been accepted by the project owner.
