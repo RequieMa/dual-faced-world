@@ -1,4 +1,4 @@
-extends Node3D
+﻿extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -409,7 +409,7 @@ func _process(delta: float) -> void:
 	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
 	var pressure_src := 0
 	var pressure_dst := 1
-	for i in 10:
+	for i in 30:
 		_run_pass(list, _pressure_pipeline, _make_pressure_set(pressure_src, pressure_dst))
 		var tmp := pressure_src
 		pressure_src = pressure_dst
@@ -428,4 +428,5 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
