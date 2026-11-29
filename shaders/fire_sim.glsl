@@ -92,16 +92,41 @@ void main() {
 	float h = clamp(uvw.y / 0.92, 0.0, 1.0);
 	float n = fbm3(vec3(uvw.x * 7.0, uvw.y * 4.0 - time * 2.2, uvw.z * 7.0));
 
-	// Buoyancy + large-scale turbulence + damping.
+	// Buoyancy + large-scale turbulence + vorticity confinement + damping.
 	float temperature = state0.r;
 	v.y += (0.35 + temperature * 1.4) * dt;
 	v.x += (n - 0.5) * 0.55 * dt;
 	v.z += (fbm3(vec3(uvw.z * 6.0, uvw.y * 3.0 - time * 1.7, uvw.x * 6.0)) - 0.5) * 0.55 * dt;
+
+	// Curl and vorticity confinement (omega = curl(v), N = grad |omega|).
+	ivec3 xl = max(id - ivec3(1,0,0), ivec3(0));
+	ivec3 xr = min(id + ivec3(1,0,0), dims - 1);
+	ivec3 yd = max(id - ivec3(0,1,0), ivec3(0));
+	ivec3 yu = min(id + ivec3(0,1,0), dims - 1);
+	ivec3 zb = max(id - ivec3(0,0,1), ivec3(0));
+	ivec3 zf = min(id + ivec3(0,0,1), dims - 1);
+	vec3 vxl = imageLoad(vel_in, xl).xyz;
+	vec3 vxr = imageLoad(vel_in, xr).xyz;
+	vec3 vyd = imageLoad(vel_in, yd).xyz;
+	vec3 vyu = imageLoad(vel_in, yu).xyz;
+	vec3 vzb = imageLoad(vel_in, zb).xyz;
+	vec3 vzf = imageLoad(vel_in, zf).xyz;
+	vec3 omega = vec3(
+		(vyu.z - vyd.z) * 0.5 - (vzf.y - vzb.y) * 0.5,
+		(vzf.x - vzb.x) * 0.5 - (vxr.z - vxl.z) * 0.5,
+		(vxr.y - vxl.y) * 0.5 - (vyu.x - vyd.x) * 0.5);
+	vec3 nGrad = normalize(vec3(
+		length(omega) - length(vec3(0.0)),
+		length(omega) - length(vec3(0.0)),
+		length(omega) - length(vec3(0.0))) + vec3(1e-5));
+	v += cross(nGrad, omega) * 0.018;
 	v *= 0.985;
 	v = clamp(v, vec3(-1.5), vec3(1.5));
 
 	vec3 prev = uvw - v * dt;
 	vec4 s = sample_state(prev, dims);
+	// alpha tracks gas age (seconds); reset at the source.
+	s.a = min(s.a + dt, 8.0);
 
 	float source_r = 0.125 + 0.035 * sin(time * 2.3);
 	vec2 c1 = source.xz + vec2(-0.062, 0.020);
@@ -115,6 +140,9 @@ void main() {
 	s.z = max(s.z, source_mask * 0.82 * intensity);
 	s.x = max(s.x, source_mask * 0.62 * intensity);
 	s.y = max(s.y, source_mask * (0.18 + 0.20 * n) * intensity);
+	if (source_mask > 0.08) {
+		s.a = 0.0;
+	}
 	v.y += source_mask * 0.45 * dt;
 
 	float burn = min(s.z, 0.55) * (1.0 - exp(-dt * 3.2));
@@ -124,7 +152,6 @@ void main() {
 	s.x -= s.x * dt * 0.10;
 	s.y *= exp(-dt * 0.055);
 	s.z *= exp(-dt * 0.22);
-	s.a = burn;
 
 	vec3 edge = min(uvw, 1.0 - uvw);
 	float fade = smoothstep(0.0, 0.08, edge.x) * smoothstep(0.0, 0.08, edge.z);

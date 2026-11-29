@@ -65,6 +65,7 @@ void fragment() {
 		float heat = clamp(s.r, 0.0, 1.0);
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
+		float age = clamp(s.a, 0.0, 8.0);
 		float density = soot * 1.0 + fuel * 0.08;
 		// 在体积采样里再叠一层细节湍流，并做阈值化，撕出火舌而不是平滑色块。
 		float detail = fbm3(vec3(p.x * 9.0, p.y * 5.0 - TIME * 2.7, p.z * 9.0));
@@ -75,7 +76,8 @@ void fragment() {
 			continue;
 		}
 		vec3 color = texture(blackbody_lut, vec2(heat, 0.75)).rgb;
-		float blue = exp(-uvw.y * 9.0) * (1.0 - smoothstep(0.05, 0.28, density)) * 0.35;
+		// Young gas (age < ~0.6s) carries the blue CH*/C2* root; older soot is orange.
+		float blue = exp(-age * 2.5) * (1.0 - smoothstep(0.05, 0.28, density)) * 0.55;
 		vec3 emission = color * density * 3.4 * intensity + vec3(0.03, 0.18, 1.0) * blue;
 		float sigma = density * 5.0;
 		float a = 1.0 - exp(-sigma * dt);
