@@ -73,7 +73,7 @@ func _build_scene() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.10, 0.13, 0.18)
 	env.ambient_light_energy = 0.10
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
 	env.glow_intensity = 1.0
 	env.glow_bloom = 0.2
@@ -532,6 +532,7 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | 3-level V-cycle | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 
 
