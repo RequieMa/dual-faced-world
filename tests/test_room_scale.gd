@@ -48,6 +48,12 @@ func _initialize() -> void:
 	_check("舞台有三盏面光", demo.find_child("StageSpot0", true, false) != null
 		and demo.find_child("StageSpot1", true, false) != null
 		and demo.find_child("StageSpot2", true, false) != null)
+	_check("C3 机位不穿后台顶", demo.feeds[2]["camera"].global_position.y < 3.05,
+		str(demo.feeds[2]["camera"].global_position))
+	_check("C4 机位不穿侧门顶/后墙",
+		demo.feeds[3]["camera"].global_position.y < 3.05
+		and demo.feeds[3]["camera"].global_position.z > -12.9,
+		str(demo.feeds[3]["camera"].global_position))
 
 	demo.queue_free()
 	_report()

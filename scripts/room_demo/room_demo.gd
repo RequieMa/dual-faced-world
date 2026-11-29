@@ -55,9 +55,9 @@ const LASER_BEAM_LIFETIME := 0.45
 ## 机位仍贴墙装在接近天花板的位置，俯视房间。
 const CAMERA_DEFS: Array[Dictionary] = [
 	{"id": "C1", "view": "舞台全景", "pos": Vector3(-2.4, 5.7, -14.6), "look": Vector3(-12.0, 0.80, -24.0), "room": "A"},
-	{"id": "C2", "view": "舞台横移", "pos": Vector3(-2.1, 5.5, -21.0), "look": Vector3(-15.0, 0.80, -22.0), "room": "A"},
-	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 3.4, -15.2), "look": Vector3(7.0, 0.80, -21.0), "room": "B"},
-	{"id": "C4", "view": "侧门", "pos": Vector3(7.0, 3.3, -13.0), "look": Vector3(7.0, 0.80, -10.2), "room": "B"},
+	{"id": "C2", "view": "舞台横移", "pos": Vector3(-2.5, 5.5, -21.0), "look": Vector3(-15.0, 0.80, -22.0), "room": "A"},
+	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 2.6, -15.2), "look": Vector3(7.0, 0.80, -21.0), "room": "B"},
+	{"id": "C4", "view": "侧门", "pos": Vector3(7.0, 1.9, -12.6), "look": Vector3(7.0, 1.1, -10.3), "room": "B"},
 ]
 
 const CLUE_DEFS: Array[Dictionary] = [
