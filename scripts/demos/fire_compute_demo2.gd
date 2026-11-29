@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -168,7 +168,8 @@ func _build_scene() -> void:
 	_light = OmniLight3D.new()
 	_light.light_color = Color(1.0, 0.38, 0.08)
 	_light.light_energy = 4.0
-	_light.omni_range = 6.0
+	_light.omni_range = 5.0
+	_light.shadow_enabled = true
 	_light.position = Vector3(0, 1.1, 0)
 	add_child(_light)
 
@@ -531,6 +532,7 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | 3-level V-cycle | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 
 
