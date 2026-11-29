@@ -29,6 +29,8 @@ var _has_nav_bounds := false
 var _rings: Array[MeshInstance3D] = []
 var _body: MeshInstance3D = null
 var _head: MeshInstance3D = null
+var _agent: NavigationAgent3D = null
+var _patrol_target := Vector3.INF
 
 
 func _ready() -> void:
@@ -78,6 +80,9 @@ func reset_patrol() -> void:
 	_attack_cooldown = 0.0
 	_move_speed = 0.0
 	_waypoint_index = 0
+	_patrol_target = Vector3.INF
+	if _agent != null:
+		_agent.target_position = global_position
 	if not waypoints.is_empty():
 		global_position = waypoints[0]
 
@@ -90,6 +95,8 @@ func get_state() -> Dictionary:
 		"rings": get_ring_radii(),
 		"caught_count": caught_count,
 		"position": global_position,
+		"nav_target": _patrol_target,
+		"has_nav": _nav_ready(),
 	}
 
 
@@ -144,22 +151,66 @@ func _target_distance() -> float:
 func _move_toward_target(speed: float, delta: float) -> void:
 	var point := _clamp_point(target.global_position)
 	point.y = 0.0
+	if _nav_usable_for(point):
+		_agent.target_position = point
+		var next := _agent.get_next_path_position()
+		if next.distance_to(global_position) > 0.05:
+			point = next
+	_move_toward_point(point, speed, delta)
+
+
+func _move_toward_point(point: Vector3, speed: float, delta: float) -> void:
+	point = _clamp_point(point)
+	point.y = 0.0
 	# 不再瞬间切到全速：从 0 加速到冲刺速度。
 	_move_speed = move_toward(_move_speed, speed, 3.5 * delta)
 	global_position = _clamp_point(global_position.move_toward(point, _move_speed * delta))
 
 
-func _patrol(delta: float) -> void:
+func _nav_ready() -> bool:
+	if _agent == null or not _agent.is_inside_tree():
+		return false
+	var map := _agent.get_navigation_map()
+	return map.is_valid() and not NavigationServer3D.map_get_regions(map).is_empty()
+
+
+func _nav_usable_for(point: Vector3) -> bool:
+	if not _nav_ready():
+		return false
+	var map := _agent.get_navigation_map()
+	var here := NavigationServer3D.map_get_closest_point(map, global_position)
+	var there := NavigationServer3D.map_get_closest_point(map, point)
+	return here.distance_to(global_position) < 0.8 and there.distance_to(point) < 1.2
+
+
+func _pick_patrol_target() -> void:
+	_patrol_target = Vector3.INF
+	if _nav_ready():
+		var map := _agent.get_navigation_map()
+		for attempt in 12:
+			var candidate := NavigationServer3D.map_get_random_point(map, 1, true)
+			if candidate == Vector3.ZERO or candidate.distance_to(global_position) < 2.0:
+				continue
+			_patrol_target = _clamp_point(candidate)
+			return
 	if waypoints.is_empty():
+		_patrol_target = _clamp_point(global_position)
 		return
-	var point := _clamp_point(waypoints[_waypoint_index])
-	point.y = 0.0
-	if global_position.distance_to(point) <= 0.08:
-		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
-		point = _clamp_point(waypoints[_waypoint_index])
-		point.y = 0.0
-	_move_speed = move_toward(_move_speed, PATROL_SPEED, 2.5 * delta)
-	global_position = _clamp_point(global_position.move_toward(point, _move_speed * delta))
+	_waypoint_index = (_waypoint_index + 1) % waypoints.size()
+	_patrol_target = _clamp_point(waypoints[_waypoint_index])
+
+
+func _patrol(delta: float) -> void:
+	if _patrol_target == Vector3.INF \
+			or global_position.distance_to(_patrol_target) < 0.35:
+		_pick_patrol_target()
+	if _nav_usable_for(_patrol_target):
+		_agent.target_position = _patrol_target
+		var next := _agent.get_next_path_position()
+		if next.distance_to(global_position) > 0.05:
+			_move_toward_point(next, PATROL_SPEED, delta)
+			return
+	_move_toward_point(_patrol_target, PATROL_SPEED, delta)
 
 
 func _attack() -> void:
@@ -170,6 +221,13 @@ func _attack() -> void:
 
 
 func _build_visuals() -> void:
+	_agent = NavigationAgent3D.new()
+	_agent.name = "NavAgent"
+	_agent.path_desired_distance = 0.45
+	_agent.target_desired_distance = 0.55
+	_agent.avoidance_enabled = false
+	add_child(_agent)
+
 	var collision := CollisionShape3D.new()
 	var capsule_shape := CapsuleShape3D.new()
 	capsule_shape.radius = 0.32

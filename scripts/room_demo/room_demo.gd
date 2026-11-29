@@ -98,11 +98,14 @@ var _world: Node3D = null
 var _clues: Array[Dictionary] = []
 var _clue_by_id: Dictionary = {}
 var _fire_exposure: Dictionary = {}
+var _player_fire_time := 0.0
+var _npc_fire_time: Dictionary = {}
 var _fire_damaged := false
 var _wet_blanket_hint := false
 var _hintables: Array[Dictionary] = []
 var _hint_photo_taken: Dictionary = {}
 const FIRE_SAFE_POSITION := Vector3(-6.2, 0.0, -11.8)
+const FIRE_ZONE_MAX_SECONDS := 5.0
 const SAFE_EXIT_DISTANCE := 1.6
 var _door: Node3D = null
 var _door_body: StaticBody3D = null
@@ -116,6 +119,7 @@ func _ready() -> void:
 	add_child(_world)
 	_build_control_room()
 	_build_observation_rooms()
+	_build_navigation_region()
 	_build_fire_hazards()
 	_build_clues()
 	_build_squirrels()
@@ -177,7 +181,8 @@ func tick(delta: float) -> void:
 		_complete()
 	if player != null:
 		player.tick_fire_protection(delta)
-		_update_player_fire()
+		_update_player_fire(delta)
+	_update_npc_fire(npc_delta)
 	_update_hintable_photos()
 	if player != null and not player.seated:
 		var prompt := _hazard_prompt()
@@ -959,6 +964,26 @@ func _build_observation_rooms() -> void:
 			Color(0.3, 0.33, 0.4), false)
 
 
+func _build_navigation_region() -> void:
+	# 无面人的可行走区域只包含舞台/后台，不包含玩家控制室。
+	var nav := NavigationMesh.new()
+	nav.vertices = PackedVector3Array([
+		Vector3(-19.0, 0, -29.0), Vector3(-2.0, 0, -29.0),
+		Vector3(-2.0, 0, -14.0), Vector3(-19.0, 0, -14.0),
+		Vector3(-0.5, 0, -21.5), Vector3(9.2, 0, -21.5),
+		Vector3(9.2, 0, -14.5), Vector3(-0.5, 0, -14.5),
+		Vector3(-2.0, 0, -18.8), Vector3(-0.5, 0, -18.8),
+		Vector3(-0.5, 0, -17.2), Vector3(-2.0, 0, -17.2),
+	])
+	nav.add_polygon(PackedInt32Array([0, 1, 2, 3]))
+	nav.add_polygon(PackedInt32Array([4, 5, 6, 7]))
+	nav.add_polygon(PackedInt32Array([8, 9, 10, 11]))
+	var region := NavigationRegion3D.new()
+	region.name = "FacelessNavRegion"
+	region.navigation_mesh = nav
+	_world.add_child(region)
+
+
 func _build_fire_hazards() -> void:
 	# 水桶：控制室和后台各一个；玩家靠近按 E 打湿自己（5 秒）。
 	_add_hintable("water_control", "water", "水桶", Vector3(-6.4, 0.22, -2.2), true)
@@ -1161,15 +1186,44 @@ func _update_fire_camera_exposure(delta: float) -> void:
 			_fire_exposure[camera_id] = maxf(float(_fire_exposure.get(camera_id, 0.0)) - delta * 2.0, 0.0)
 
 
-func _update_player_fire() -> void:
+func _update_player_fire(delta: float = 5.0) -> void:
 	if fire_system == null or player == null:
 		return
 	if not fire_system.threatens_point(player.global_position):
+		_player_fire_time = 0.0
 		return
 	if player.is_fire_protected():
+		_player_fire_time = 0.0
 		return
+	_player_fire_time += maxf(delta, 0.0)
+	if _player_fire_time < FIRE_ZONE_MAX_SECONDS:
+		if delta > 0.0:
+			ui.set_prompt("火焰灼烧 %.1f / %.0f 秒" % [_player_fire_time, FIRE_ZONE_MAX_SECONDS])
+		return
+	_player_fire_time = 0.0
 	player.global_position = FIRE_SAFE_POSITION
-	_notify("火场太热：先用水桶打湿自己（5秒），或披湿被子（30秒）")
+	_notify("在火焰禁区停留超过 5 秒，被灼伤退回安全区")
+
+
+func _update_npc_fire(delta: float) -> void:
+	if fire_system == null:
+		return
+	for npc in npcs:
+		if not is_instance_valid(npc):
+			continue
+		var key := String(npc.name)
+		var inside: bool = fire_system.threatens_point(npc.global_position)
+		var exposed := float(_npc_fire_time.get(key, 0.0))
+		exposed = maxf(0.0, exposed + (delta if inside else -delta * 1.5))
+		_npc_fire_time[key] = exposed
+		if exposed < FIRE_ZONE_MAX_SECONDS:
+			continue
+		_npc_fire_time[key] = 0.0
+		var exit_point := Vector3(-4.5, 0.0, -14.3) if npc == npcs[0] \
+			else Vector3(8.5, 0.0, -15.4)
+		npc.global_position = exit_point
+		npc.velocity = Vector3.ZERO
+		_notify("%s 在火焰禁区停留过久，被迫撤离" % String(npc.get("npc_id")))
 
 
 func _update_hintable_photos() -> void:

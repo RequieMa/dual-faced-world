@@ -388,6 +388,22 @@ func _run_scene_tests() -> void:
 	demo._update_player_fire()
 	_check("打湿后可以进入火场", demo.player.global_position.is_equal_approx(Vector3(-6.0, 0.0, -18.0)))
 
+	demo.player.fire_protection_time = 0.0
+	demo.player.global_position = Vector3(-11.0, 0.0, -22.0)
+	demo._player_fire_time = 0.0
+	demo._update_player_fire(4.0)
+	_check("玩家可以在火线禁区短暂停留", demo.player.global_position.is_equal_approx(Vector3(-11.0, 0.0, -22.0)))
+	demo._update_player_fire(1.1)
+	_check("玩家停留超过 5 秒会被灼伤退出", demo.player.global_position.is_equal_approx(Vector3(-6.2, 0.0, -11.8)),
+		str(demo.player.global_position))
+	var exposed_npc = demo.npcs[0]
+	exposed_npc.global_position = Vector3(-11.0, 0.0, -22.0)
+	demo._npc_fire_time[String(exposed_npc.name)] = 4.9
+	demo._update_npc_fire(0.2)
+	_check("NPC 在火焰禁区超过 5 秒会被迫撤离",
+		exposed_npc.global_position.distance_to(Vector3(-11.0, 0.0, -22.0)) > 2.0,
+		str(exposed_npc.global_position))
+
 	demo._hint_photo_taken.clear()
 	demo.npcs[0].global_position = Vector3(-6.4, 0.0, -2.2)
 	demo._update_hintable_photos()

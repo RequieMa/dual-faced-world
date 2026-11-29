@@ -35,6 +35,17 @@ func _initialize() -> void:
 	_check("随机后的线索仍在舞台安全区",
 		p9.x >= -19.5 and p9.x <= -2.5 and p9.z >= -29.5 and p9.z <= -13.5, str(p9))
 
+	_check("存在无面人 NavMesh 区域",
+		demo.find_child("FacelessNavRegion", true, false) is NavigationRegion3D)
+	_check("无面人有 NavigationAgent3D",
+		demo.faceless_patrol.find_child("NavAgent", true, false) is NavigationAgent3D)
+	await physics_frame
+	demo.faceless_patrol.tick(0.2)
+	var nav_state: Dictionary = demo.faceless_patrol.get_state()
+	_check("无面人实际使用导航地图", bool(nav_state.get("has_nav", false)), str(nav_state))
+	_check("无面人会选择导航巡逻点",
+		(nav_state.get("nav_target", Vector3.INF) as Vector3) != Vector3.INF, str(nav_state))
+
 	# 无面人的巡逻点必须全部在观察区地图内，不能进入玩家控制室。
 	var all_outside_player_room := true
 	for point in demo.faceless_patrol.waypoints:
