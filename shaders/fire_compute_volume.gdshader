@@ -6,7 +6,32 @@ uniform sampler3D fire_state : filter_linear, repeat_disable;
 uniform sampler2D blackbody_lut : source_color, filter_linear, repeat_disable;
 uniform vec3 box_min = vec3(-0.95, 0.0, -0.95);
 uniform vec3 box_max = vec3(0.95, 2.25, 0.95);
+uniform vec3 state_size = vec3(64.0, 64.0, 64.0);
 uniform float intensity = 1.0;
+
+// 8-tap cubic B-spline reconstruction from the reference volume pass.
+vec4 sample_fire_cubic(vec3 uvw) {
+	vec3 c = uvw * state_size - 0.5;
+	vec3 i = floor(c);
+	vec3 f = c - i;
+	vec3 f2 = f * f;
+	vec3 f3 = f2 * f;
+	vec3 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec3 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+	vec3 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+	vec3 w3 = f3 / 6.0;
+	vec3 g0 = w0 + w1;
+	vec3 g1 = w2 + w3;
+	vec3 h0 = (i - 0.5 + w1 / max(g0, vec3(1e-4))) / state_size;
+	vec3 h1 = (i + 1.5 + w3 / max(g1, vec3(1e-4))) / state_size;
+	vec4 acc = vec4(0.0);
+	for (int k = 0; k < 8; k++) {
+		vec3 pick = mix(h0, h1, vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1)));
+		vec3 w = mix(g0, g1, vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1)));
+		acc += texture(fire_state, clamp(pick, vec3(0.0), vec3(1.0))) * (w.x * w.y * w.z);
+	}
+	return acc;
+}
 
 float hash31(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -61,7 +86,7 @@ void fragment() {
 	for (int i = 0; i < STEPS; i++) {
 		vec3 p = ro + rd * (enter + (float(i) + 0.5) * dt);
 		vec3 uvw = (p - box_min) / size;
-		vec4 s = texture(fire_state, uvw);
+		vec4 s = sample_fire_cubic(uvw);
 		float heat = clamp(s.r, 0.0, 1.0);
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
