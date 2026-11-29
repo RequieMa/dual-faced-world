@@ -6,6 +6,7 @@ extends Node3D
 
 const FireSimScript = preload("res://scripts/fire/fire_sim.gd")
 const FireLayoutScript = preload("res://scripts/fire/fire_layout.gd")
+const FireAudioScript = preload("res://scripts/audio/fire_audio.gd")
 const SURFACE_SHADER = preload("res://shaders/fire/fire_surface.gdshader")
 const SPARK_SHADER = preload("res://shaders/fire/fire_spark.gdshader")
 const VOLUME_SHADER = preload("res://shaders/fire/fire_volume.gdshader")
@@ -24,6 +25,7 @@ var _surface_materials: Array[ShaderMaterial] = []
 var _spark_material: ShaderMaterial
 var _sparks_mesh: MultiMesh
 var _embers: GPUParticles3D
+var _audio: Node
 
 var _label: Label
 var _accum := 0.0
@@ -62,6 +64,8 @@ func _ready() -> void:
 			_capture_path = spec.get_slice("|", 0)
 	_layout = FireLayoutScript.build(7)
 	_build_stage()
+	_audio = FireAudioScript.new()
+	add_child(_audio)
 	var rd := RenderingServer.get_rendering_device()
 	if rd == null:
 		push_error("fire reference: no RenderingDevice (run with a real renderer, not --headless)")
@@ -403,6 +407,9 @@ func _process(delta: float) -> void:
 			_update_material_lights()
 		_update_sparks(delta)
 	_update_camera()
+	if _audio != null and _light_col.size() > 0:
+		var lc: Vector4 = _light_col[0]
+		_audio.set_energy(clampf(Vector3(lc.x, lc.y, lc.z).length(), 0.0, 1.0))
 	_volume_material.set_shader_parameter("time", sim.time)
 	_label.text = "procedural fire | %s cells | t=%.1fs | 8 extracted lights | LMB orbit, wheel zoom, S/P/G" % [
 		str(sim.res), sim.time]

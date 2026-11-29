@@ -33,6 +33,7 @@ func _initialize() -> void:
 
 func _check_assets() -> void:
 	_check("复刻场景存在", ResourceLoader.exists("res://scenes/demo_fire_reference.tscn"))
+	_check("程序化篝火音频脚本存在", FileAccess.file_exists("res://scripts/audio/fire_audio.gd"))
 	_check("复刻 demo 脚本存在", FileAccess.file_exists("res://scripts/demos/fire_reference_demo.gd"))
 	_check("求解器脚本存在", FileAccess.file_exists("res://scripts/fire/fire_sim.gd"))
 	for name in COMPUTE_SHADERS:
