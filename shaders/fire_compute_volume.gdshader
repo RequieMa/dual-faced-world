@@ -78,8 +78,11 @@ void fragment() {
 		vec3 color = texture(blackbody_lut, vec2(heat, 0.75)).rgb;
 		// Young gas (age < ~0.6s) carries the blue CH*/C2* root; older soot is orange.
 		float blue = exp(-age * 2.5) * (1.0 - smoothstep(0.05, 0.28, density)) * 0.55;
-		vec3 emission = color * density * 3.4 * intensity + vec3(0.03, 0.18, 1.0) * blue;
-		float sigma = density * 5.0;
+		float smoke = smoothstep(0.8, 3.2, age) * (1.0 - smoothstep(0.35, 0.85, heat));
+		vec3 emission = color * density * 3.4 * intensity
+			+ vec3(0.03, 0.18, 1.0) * blue
+			+ vec3(0.12, 0.075, 0.045) * smoke * 0.6;
+		float sigma = density * 5.0 + smoke * 0.6;
 		float a = 1.0 - exp(-sigma * dt);
 		accum += emission * a * trans;
 		trans *= 1.0 - a;

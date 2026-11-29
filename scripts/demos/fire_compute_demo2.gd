@@ -95,6 +95,24 @@ func _build_scene() -> void:
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
 		add_child(stone)
 
+	# 煤床/余烬：参考场景里火光的重要来源。
+	for index in 14:
+		var angle := TAU * float(index) / 14.0 + 0.3
+		var coal := MeshInstance3D.new()
+		var coal_mesh := SphereMesh.new()
+		coal_mesh.radius = 0.035 + 0.025 * (index % 3)
+		coal_mesh.height = coal_mesh.radius * 0.7
+		coal.mesh = coal_mesh
+		var coal_mat := StandardMaterial3D.new()
+		coal_mat.albedo_color = Color(0.16, 0.06, 0.025)
+		coal_mat.emission_enabled = true
+		coal_mat.emission = Color(1.0, 0.18, 0.015)
+		coal_mat.emission_energy_multiplier = 3.0
+		coal.material_override = coal_mat
+		coal.position = Vector3(cos(angle) * (0.12 + 0.05 * (index % 4)),
+			0.055, sin(angle) * (0.12 + 0.05 * (index % 4)))
+		add_child(coal)
+
 	_light = OmniLight3D.new()
 	_light.light_color = Color(1.0, 0.38, 0.08)
 	_light.light_energy = 4.0
