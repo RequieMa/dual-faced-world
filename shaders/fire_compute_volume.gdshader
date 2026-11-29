@@ -1,5 +1,5 @@
 shader_type spatial;
-// GPU compute 火焰 demo 的体积渲染：采样 compute 写出的 3D 温度/soot 纹理。
+// GPU compute 鐏劙 demo 鐨勪綋绉覆鏌擄細閲囨牱 compute 鍐欏嚭鐨?3D 娓╁害/soot 绾圭悊銆?
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform sampler3D fire_state : filter_linear, repeat_disable;
@@ -9,6 +9,7 @@ uniform vec3 box_min = vec3(-0.95, 0.0, -0.95);
 uniform vec3 box_max = vec3(0.95, 2.25, 0.95);
 uniform vec3 state_size = vec3(64.0, 64.0, 64.0);
 uniform float intensity = 1.0;
+uniform float spread = 1.35;
 
 // 8-tap cubic B-spline reconstruction from the reference volume pass.
 vec4 sample_fire_cubic(vec3 uvw) {
@@ -92,7 +93,9 @@ void fragment() {
 			fbm3(vec3(p.x * 4.0 + 2.0, p.y * 2.4 - TIME * 1.4, p.z * 4.0)) - 0.5,
 			fbm3(vec3(p.x * 3.0, p.y * 1.8 - TIME * 1.2, p.z * 3.0)) - 0.5,
 			fbm3(vec3(p.x * 4.0, p.y * 2.2 - TIME * 1.3, p.z * 4.0 + 9.0)) - 0.5) * 0.030;
-		vec4 s = sample_fire_cubic(uvw + warp);
+		vec3 sample_uvw = clamp(uvw + warp, vec3(0.0), vec3(1.0));
+		sample_uvw.xz = (sample_uvw.xz - 0.5) / spread + 0.5;
+		vec4 s = sample_fire_cubic(clamp(sample_uvw, vec3(0.0), vec3(1.0)));
 		vec4 products = texture(fire_s2, uvw);
 		float product_smoke = clamp(products.r, 0.0, 1.0)
 			* smoothstep(0.35, 0.75, uvw.y) * 0.45;
@@ -101,7 +104,7 @@ void fragment() {
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float age = clamp(s.a, 0.0, 8.0);
 		float density = soot * 1.0 + fuel * 0.08;
-		// 在体积采样里再叠一层细节湍流，并做阈值化，撕出火舌而不是平滑色块。
+		// 鍦ㄤ綋绉噰鏍烽噷鍐嶅彔涓€灞傜粏鑺傛箥娴侊紝骞跺仛闃堝€煎寲锛屾挄鍑虹伀鑸岃€屼笉鏄钩婊戣壊鍧椼€?
 		float detail = fbm3(vec3(p.x * 5.5, p.y * 3.0 - TIME * 2.1, p.z * 5.5));
 		float fine = fbm3(vec3(p.x * 13.0 + 4.0, p.y * 8.0 - TIME * 3.4, p.z * 13.0));
 		density *= mix(0.10, 1.35, detail) * mix(0.35, 1.15, fine);
@@ -130,3 +133,4 @@ void fragment() {
 	ALBEDO = accum;
 	ALPHA = clamp(length(accum) * 2.5, 0.0, 1.0);
 }
+
