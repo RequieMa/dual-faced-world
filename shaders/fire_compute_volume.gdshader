@@ -1,5 +1,5 @@
-shader_type spatial;
-// GPU compute 鐏劙 demo 鐨勪綋绉覆鏌擄細閲囨牱 compute 鍐欏嚭鐨?3D 娓╁害/soot 绾圭悊銆?
+﻿shader_type spatial;
+// GPU compute 閻忣偆鍔?demo 閻ㄥ嫪缍嬬粔顖涜閺屾搫绱伴柌鍥ㄧ壉 compute 閸愭瑥鍤惃?3D 濞撯晛瀹?soot 缁惧湱鎮婇妴?
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform sampler3D fire_state : filter_linear, repeat_disable;
@@ -98,13 +98,13 @@ void fragment() {
 		vec4 s = sample_fire_cubic(clamp(sample_uvw, vec3(0.0), vec3(1.0)));
 		vec4 products = texture(fire_s2, uvw);
 		float product_smoke = clamp(products.r, 0.0, 1.0)
-			* smoothstep(0.35, 0.75, uvw.y) * 0.45;
+			* smoothstep(0.30, 0.70, uvw.y) * 0.90;
 		float heat = clamp(s.r, 0.0, 1.0);
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float age = clamp(s.a, 0.0, 8.0);
 		float density = soot * 1.0 + fuel * 0.08;
-		// 鍦ㄤ綋绉噰鏍烽噷鍐嶅彔涓€灞傜粏鑺傛箥娴侊紝骞跺仛闃堝€煎寲锛屾挄鍑虹伀鑸岃€屼笉鏄钩婊戣壊鍧椼€?
+		// 閸︺劋缍嬬粔顖炲櫚閺嶇兘鍣烽崘宥呭綌娑撯偓鐏炲倻绮忛懞鍌涚濞翠緤绱濋獮璺轰粵闂冨牆鈧厧瀵查敍灞炬寗閸戣櫣浼€閼稿矁鈧奔绗夐弰顖氶挬濠婃垼澹婇崸妞尖偓?
 		float detail = fbm3(vec3(p.x * 5.5, p.y * 3.0 - TIME * 2.1, p.z * 5.5));
 		float fine = fbm3(vec3(p.x * 13.0 + 4.0, p.y * 8.0 - TIME * 3.4, p.z * 13.0));
 		density *= mix(0.10, 1.35, detail) * mix(0.35, 1.15, fine);
@@ -121,8 +121,8 @@ void fragment() {
 		vec3 emission = color * density * 3.4 * intensity
 			+ vec3(1.0, 0.86, 0.62) * core * density * 2.2
 			+ vec3(0.03, 0.18, 1.0) * blue
-			+ vec3(0.09, 0.055, 0.035) * smoke * 0.35;
-		float sigma = density * 5.0 + smoke * 0.9;
+			+ vec3(0.12, 0.075, 0.045) * smoke * 0.65;
+		float sigma = density * 5.0 + smoke * 1.3;
 		float a = 1.0 - exp(-sigma * dt);
 		accum += emission * a * trans;
 		trans *= 1.0 - a;
@@ -133,4 +133,5 @@ void fragment() {
 	ALBEDO = accum;
 	ALPHA = clamp(length(accum) * 2.5, 0.0, 1.0);
 }
+
 
