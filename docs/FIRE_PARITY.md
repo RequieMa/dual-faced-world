@@ -11,37 +11,40 @@ Our demo: `scenes/demo_fire_compute2.tscn`
 | Shared main/local `Texture3D` | yes |
 | 64³ temperature/soot/fuel state | yes |
 | velocity field + semi-Lagrangian advection | yes |
-| divergence + Jacobi pressure + projection | yes, 10 Jacobi iterations |
 | MacCormack state correction | yes, one correction pass |
 | vorticity confinement | yes, simplified |
+| 3-level pressure V-cycle | yes, 64→32→16 with prolong/smoothing |
+| S2 smoke / CO / gas age field | yes |
 | gas age / blue root | yes |
 | 8-tap cubic B-spline volume sampling | yes |
 | blackbody/soot LUT | yes |
-| campfire logs/stones/embers/sparks | yes, primitive assets |
+| ACES tonemap / dark scene | yes |
+| logs, stones, embers, sparks, smoke particles | yes, primitive assets |
+| reusable asset test gate | yes, `tests/test_fire_compute_assets.gd` |
 
 ## Not achieved / not reference parity
 
 | Reference feature | Our status |
 | --- | --- |
-| multigrid pressure V-cycle | no, only Jacobi |
-| S2 gas products / smoke / CO | no independent field |
-| full soot formation/oxidation | simplified |
-| multiple curling flame sheets | still too vertical/parallel |
+| full multigrid V-cycle with residual/restrict recursion | no, fixed 3-level pass |
+| full soot formation/oxidation model | simplified |
+| multiple wide curling flame sheets | still too vertical/narrow |
 | SDF logs/coal bed/stones | primitive meshes only |
 | light bounce from logs/stones | only an OmniLight |
 | smoke scattering / heat haze / lens | no |
-| reference camera/tonemap | different |
+| reference camera/tonemap/framing | close but not identical |
 | integration into main stage | not done |
 
 ## Evidence
 
 - v2 scene: `scenes/demo_fire_compute2.tscn`
 - v1 scene: `scenes/demo_fire_compute.tscn`
-- v2 screenshot (local): `%APPDATA%/Godot/app_userdata/二面世界 - Dual-Faced World/fire_compute_v2_sparks.png`
-- current tests: `tests/run_all.gd` → 29 suites PASS
+- v2 screenshot (local): `%APPDATA%/Godot/app_userdata/二面世界 - Dual-Faced World/fire_smoke_particles.png`
+- current tests: `tests/run_all.gd` → 30 suites PASS
 
 ## Conclusion
 
-The Godot compute/volume pipeline is real and working, but this is **not** a faithful
-replication of the reference renderer yet. The remaining gap is mainly the
-multigrid/S2/SDF/scene-lighting layer, not a shader parameter tweak.
+The Godot compute/volume pipeline is real and working, and now includes
+velocity/pressure/MacCormack/vorticity/S2/ACES. It is still **not** a faithful
+replication of the reference renderer: the remaining gap is the full multigrid
+solver, the SDF scene/light bounce, and the wide curling flame sheets.
