@@ -101,8 +101,8 @@ func _build_scene() -> void:
 		mesh.height = 2.5
 		log.mesh = mesh
 		log.material_override = wood_mat
-		log.position = Vector3(0, 0.18, 0)
-		log.rotation_degrees = Vector3(90, index * 45.0, 10.0)
+		log.position = Vector3(0, 0.17 + index * 0.055, 0)
+		log.rotation_degrees = Vector3(90, index * 47.0 + 12.0, 4.0 + index * 3.0)
 		add_child(log)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
@@ -531,6 +531,7 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | 3-level V-cycle | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 
 
