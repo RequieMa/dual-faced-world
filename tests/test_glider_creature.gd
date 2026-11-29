@@ -89,17 +89,6 @@ func _creature_tests() -> void:
 	_check("头部法线朝外", _head_normals_outward(creature.head_mesh))
 
 	# --- 骨架 → 网格绑定（这是「每帧重扫」的核心，静态摆件必挂）--------------
-	var origin: Vector3 = creature.origin
-	var first_ring := _ring_center(body_verts, 0, tube.sides)
-	_check("第 0 环咬在头部",
-		first_ring.distance_to(creature.head - origin) < 0.2,
-		"%s vs %s" % [first_ring, creature.head - origin])
-	var last_ring := _ring_center(body_verts, tube.rings - 1, tube.sides)
-	var tail_tip: Vector3 = creature.tail[creature.tail.size() - 1]
-	_check("最后一环咬在尾巴尖",
-		last_ring.distance_to(tail_tip - origin) < 0.2,
-		"%s vs %s" % [last_ring, tail_tip - origin])
-
 	var before := body_verts
 	for i in 20:
 		creature.tick(STEP, Vector3(6.0, 0.0, 0.0))
@@ -110,6 +99,31 @@ func _creature_tests() -> void:
 			moved += 1
 	_check("走两步之后身体顶点真的被重扫了",
 		moved > after.size() / 2, "%s / %s" % [moved, after.size()])
+
+	# 走了一段之后再取样：网格如果没重建（还是零/旧数据）就必然对不上。
+	var origin: Vector3 = creature.origin
+	var refreshed := _body_vertices(creature)
+	var first_ring := _ring_center(refreshed, 0, tube.sides)
+	_check("第 0 环咬在头部",
+		first_ring.distance_to(creature.head - origin) < 0.02,
+		"%s vs %s" % [first_ring, creature.head - origin])
+	var last_ring := _ring_center(refreshed, tube.rings - 1, tube.sides)
+	var tail_tip: Vector3 = creature.tail[creature.tail.size() - 1]
+	_check("最后一环咬在尾巴尖",
+		last_ring.distance_to(tail_tip - origin) < 0.02,
+		"%s vs %s" % [last_ring, tail_tip - origin])
+
+	# 尾巴跟着身体走，而且确实拖在身体后面（不是恒真的长度断言）。
+	var tail_root: Vector3 = creature.sp[creature.n_seg - 1]
+	var tail_flat := Vector2(tail_tip.x - tail_root.x, tail_tip.z - tail_root.z)
+	var forward_flat := Vector2(creature.fwd.x, creature.fwd.z).normalized()
+	_check("尾巴拖在身体后方", tail_flat.dot(forward_flat) < 0.0,
+		str(tail_flat.dot(forward_flat)))
+	var tail_tip_before: Vector3 = tail_tip
+	for i in 20:
+		creature.tick(STEP, Vector3(6.0, 0.0, 0.0))
+	_check("尾尖跟着身体移动",
+		creature.tail[creature.tail.size() - 1].distance_to(tail_tip_before) > 0.1)
 
 	# --- 局部坐标：节点移动时网格仍然贴在原点附近 -----------------------------
 	creature.pos = Vector3(100.0, 0.0, 100.0)
@@ -228,12 +242,12 @@ func _creature_tests() -> void:
 				membrane_detail = "%s: %s vs %s" % [label, actual, entry[1]]
 	_check("翼膜四角咬在肩/胯/脚上", membrane_ok, membrane_detail)
 
-	# --- 尾巴：长度守恒 + 不穿地 + 全部网格无 NaN ----------------------------
+	# --- 尾巴：链长守恒（防 dir 未归一化）+ 不穿地 + 全部网格无 NaN ----------
 	var tail_length := 0.0
 	for j in range(1, creature.tail.size()):
 		tail_length += creature.tail[j].distance_to(creature.tail[j - 1])
 	var expected_tail: float = float(creature.tail_n) * float(creature._tail_seg)
-	_check("尾巴长度 ≈ 节数 × 节长",
+	_check("尾巴链长 ≈ 节数 × 节长（dir 归一化没退化）",
 		tail_length > expected_tail * 0.85 and tail_length < expected_tail * 1.05,
 		"%s vs %s" % [tail_length, expected_tail])
 
@@ -249,7 +263,6 @@ func _creature_tests() -> void:
 			if point.y < -0.02:
 				tail_above = false
 	_check("尾巴不会穿到地下", tail_above)
-	_check("所有网格顶点没有 NaN/Inf", _all_mesh_vertices_finite(creature))
 
 	# --- 骨骼叠加 -----------------------------------------------------------
 	creature.set_bones_visible(true)
@@ -259,6 +272,8 @@ func _creature_tests() -> void:
 	_check("骨架线数 = 链段 + 四腿两骨",
 		creature.bones_instance.visible and bone_verts.size() == creature.bone_vertex_count(),
 		"%s vs %s" % [bone_verts.size(), creature.bone_vertex_count()])
+	# 放在开骨骼之后：骨骼线也算网格顶点。
+	_check("所有网格顶点没有 NaN/Inf", _all_mesh_vertices_finite(creature))
 
 	root.remove_child(creature)
 	creature.free()
@@ -299,6 +314,7 @@ func _demo_tests() -> void:
 	var drag := InputEventMouseMotion.new()
 	drag.position = Vector2(570.0, 310.0)
 	drag.relative = Vector2(70.0, 10.0)
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
 	demo._unhandled_input(drag)
 	_check("拖动转视角", not is_equal_approx(demo.yaw, yaw_before),
 		"%s -> %s" % [yaw_before, demo.yaw])
@@ -310,6 +326,17 @@ func _demo_tests() -> void:
 	var target_before: Vector3 = demo.target
 	demo._unhandled_input(release)
 	_check("拖完松开不会当成点击", demo.target.distance_to(target_before) < 1e-6)
+
+	# 兜底自愈：按键掩码说明已经松开了，不该继续当成拖动。
+	demo._unhandled_input(press)
+	var lost_release := InputEventMouseMotion.new()
+	lost_release.position = Vector2(600.0, 320.0)
+	lost_release.relative = Vector2(30.0, 10.0)
+	lost_release.button_mask = 0
+	var yaw_after_lost: float = demo.yaw
+	demo._unhandled_input(lost_release)
+	_check("丢掉 release 后不会卡在拖动状态", is_equal_approx(demo.yaw, yaw_after_lost)
+		and demo.target.distance_to(target_before) > 0.0)
 
 	var hover := InputEventMouseMotion.new()
 	hover.position = Vector2(300.0, 600.0)
@@ -329,10 +356,8 @@ func _demo_tests() -> void:
 	click_release.pressed = false
 	click_release.position = Vector2(576.0, 600.0)
 	demo._unhandled_input(click_release)
-	var landed = demo.get("squirrel")
-	_check("点击远处触发滑翔或至少换了目标",
-		bool(landed.gliding) or demo.target.distance_to(target_before) > 0.05,
-		str(landed.gliding))
+	var clicked = demo.get("squirrel")
+	_check("点击远处会起飞滑翔", bool(clicked.gliding), str(clicked.gliding))
 
 	# --- 换一只 -------------------------------------------------------------
 	var previous = demo.squirrel
@@ -343,10 +368,10 @@ func _demo_tests() -> void:
 	_check("换一只换了 seed", demo.seed_value != previous_seed,
 		"%s -> %s" % [previous_seed, demo.seed_value])
 
-	# --- dt 钳制：一帧卡 1 秒也不该瞬移 -------------------------------------
+	# --- dt 钳制：一帧卡 5 秒，位移也不该超过 0.05s 的量 ---------------------
 	var before_pos: Vector3 = demo.squirrel.pos
-	demo._process(1.0)
-	_check("大 hitch 不会让它瞬移", demo.squirrel.pos.distance_to(before_pos) < 2.0,
+	demo._process(5.0)
+	_check("大 hitch 不会让它瞬移", demo.squirrel.pos.distance_to(before_pos) < 0.3,
 		"%s -> %s" % [before_pos, demo.squirrel.pos])
 
 	root.remove_child(demo)

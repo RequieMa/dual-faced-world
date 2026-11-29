@@ -121,6 +121,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			dist_c = clampf(dist_c * exp(0.12), 1.8, 12.0)
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
+		# 兜底：窗口外松开 / 失焦时 release 可能收不到，按键掩码已经说明是悬停了。
+		if _left_down and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+			_left_down = false
+			_drag = false
 		if _left_down:
 			if not _drag and motion.position.distance_to(_drag_origin) > 6.0:
 				_drag = true
@@ -142,6 +146,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif key.keycode == KEY_R:
 			_regenerate()
+
+
+func _notification(what: int) -> void:
+	# 窗口/应用失焦时可能收不到 release；清掉拖动状态，否则之后的悬停会被当成拖动。
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_left_down = false
+		_drag = false
 
 
 func _ground_at(screen_position: Vector2) -> Variant:
