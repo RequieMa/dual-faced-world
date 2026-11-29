@@ -1,4 +1,4 @@
-﻿#[compute]
+#[compute]
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
@@ -81,9 +81,18 @@ void main() {
 	vec3 prev = uvw - velocity * dt;
 	vec4 s = sample_state(prev, dims);
 
-	float source_r = 0.145 + 0.045 * sin(time * 2.3);
-	float source_mask = 1.0 - smoothstep(source_r * 0.25, source_r,
+	float source_r = 0.125 + 0.035 * sin(time * 2.3);
+	vec2 c1 = source.xz + vec2(-0.062, 0.020);
+	vec2 c2 = source.xz + vec2( 0.058, -0.024);
+	vec2 c3 = source.xz + vec2( 0.005, 0.060);
+	float source_mask = 1.0 - smoothstep(source_r * 0.22, source_r,
 		length(uvw.xz - source.xz));
+	source_mask = max(source_mask, 1.0 - smoothstep(source_r * 0.20, source_r * 0.78,
+		length(uvw.xz - c1)));
+	source_mask = max(source_mask, 1.0 - smoothstep(source_r * 0.20, source_r * 0.72,
+		length(uvw.xz - c2)));
+	source_mask = max(source_mask, 1.0 - smoothstep(source_r * 0.18, source_r * 0.65,
+		length(uvw.xz - c3)));
 	source_mask *= 1.0 - smoothstep(0.02, 0.22, uvw.y);
 	s.z = max(s.z, source_mask * 0.80 * intensity);
 	s.x = max(s.x, source_mask * 0.62 * intensity);

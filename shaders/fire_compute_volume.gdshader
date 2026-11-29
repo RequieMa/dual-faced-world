@@ -8,6 +8,34 @@ uniform vec3 box_min = vec3(-0.95, 0.0, -0.95);
 uniform vec3 box_max = vec3(0.95, 2.25, 0.95);
 uniform float intensity = 1.0;
 
+float hash31(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float vnoise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+		mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y);
+	float b = mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+		mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y);
+	return mix(a, b, f.z);
+}
+
+float fbm3(vec3 p) {
+	float v = 0.0;
+	float a = 0.55;
+	for (int i = 0; i < 3; i++) {
+		v += vnoise3(p) * a;
+		p = p * 2.03 + vec3(13.0, 7.0, 11.0);
+		a *= 0.5;
+	}
+	return v;
+}
+
 void fragment() {
 	vec3 world_frag = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 ro = CAMERA_POSITION_WORLD;
@@ -38,6 +66,9 @@ void fragment() {
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float density = soot * 1.0 + fuel * 0.08;
+		// 在体积采样里再叠一层细节湍流，避免 64³ 网格看起来像平滑色块。
+		float detail = fbm3(vec3(p.x * 7.0, p.y * 4.5 - TIME * 2.2, p.z * 7.0));
+		density *= mix(0.30, 1.18, detail);
 		if (density < 0.002 || heat < 0.01) {
 			continue;
 		}
