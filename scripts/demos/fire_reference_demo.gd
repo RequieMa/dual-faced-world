@@ -23,6 +23,8 @@ var _volume_material: ShaderMaterial
 var _surface_materials: Array[ShaderMaterial] = []
 var _spark_material: ShaderMaterial
 var _sparks_mesh: MultiMesh
+var _embers: GPUParticles3D
+
 var _label: Label
 var _accum := 0.0
 var _paused := false
@@ -121,6 +123,7 @@ func _build_stage() -> void:
 	# volume box
 	_volume_material = ShaderMaterial.new()
 	_volume_material.shader = VOLUME_SHADER
+	_volume_material.render_priority = -1
 	_volume = MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = DOMAIN
@@ -277,28 +280,49 @@ func _build_stones() -> void:
 
 
 func _build_sparks() -> void:
-	_spark_material = ShaderMaterial.new()
-	_spark_material.shader = SPARK_SHADER
-	_spark_material.set_shader_parameter("spark_k", 20.0)
-	_spark_material.set_shader_parameter("bb_n", 256.0)
-	_spark_material.set_shader_parameter("bb_range", Vector2(400.0, 3000.0))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
+	var ember_shader := load("res://shaders/fire/fire_ember.gdshader")
+	var ember_mat := ShaderMaterial.new()
+	ember_mat.shader = ember_shader
+	ember_mat.render_priority = 1
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.02, 0.02)
-	mm.mesh = quad
-	mm.instance_count = SPARK_COUNT
-	for i in SPARK_COUNT:
-		mm.set_instance_transform(i, Transform3D())
-	_sparks_mesh = mm
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = _spark_material
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(-2.0, -1.0, -2.0), Vector3(4.0, 4.0, 4.0))
-	_scenery.add_child(mmi)
-
+	quad.size = Vector2(0.018, 0.018)
+	quad.material = ember_mat
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.12
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 14.0
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 2.0
+	pm.gravity = Vector3(0.05, -0.8, 0.0)
+	pm.damping_min = 0.4
+	pm.damping_max = 1.0
+	pm.scale_min = 0.4
+	pm.scale_max = 0.9
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 1.0
+	pm.turbulence_noise_scale = 3.0
+	pm.turbulence_influence_min = 0.2
+	pm.turbulence_influence_max = 0.6
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.9, 0.55, 1.0))
+	grad.set_color(1, Color(0.25, 0.02, 0.0, 0.0))
+	grad.add_point(0.35, Color(1.0, 0.5, 0.1, 0.95))
+	grad.add_point(0.75, Color(0.55, 0.08, 0.01, 0.6))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	_embers = GPUParticles3D.new()
+	_embers.amount = 90
+	_embers.lifetime = 1.5
+	_embers.preprocess = 2.0
+	_embers.explosiveness = 0.08
+	_embers.randomness = 0.8
+	_embers.process_material = pm
+	_embers.draw_pass_1 = quad
+	_embers.position = Vector3(0.0, 0.16, 0.0)
+	_embers.visibility_aabb = AABB(Vector3(-2.0, -1.0, -2.0), Vector3(4.0, 4.0, 4.0))
+	_scenery.add_child(_embers)
 
 func _attach_simulation() -> void:
 	var m := _volume_material
@@ -326,7 +350,6 @@ func _attach_simulation() -> void:
 	m.set_shader_parameter("haze_k", 1.0)
 	for mat in _surface_materials:
 		mat.set_shader_parameter("blackbody_lut", sim.blackbody_texture())
-	_spark_material.set_shader_parameter("blackbody_lut", sim.blackbody_texture())
 	_slice.material_override.set_shader_parameter("state_tex", sim.state_texture())
 	_slice.visible = _capture_debug
 	_volume.visible = not _capture_debug
@@ -368,7 +391,7 @@ func _process(delta: float) -> void:
 		if steps > 0:
 			_update_fire_lights()
 			_update_material_lights()
-			_update_sparks(delta)
+		_update_sparks(delta)
 	_update_camera()
 	_volume_material.set_shader_parameter("time", sim.time)
 	_label.text = "procedural fire | %s cells | t=%.1fs | 8 extracted lights | LMB orbit, wheel zoom, S/P/G" % [
@@ -384,6 +407,7 @@ func _process(delta: float) -> void:
 		stats["materials"] = mats
 		stats["profile"] = sim.compute_profile()
 		stats["light0"] = str(_light_col[0]) if _light_col.size() > 0 else "none"
+		stats["spark_count"] = _embers.amount if _embers != null else 0
 		var f := FileAccess.open("res://.dsh/fire-shots/stats.txt", FileAccess.WRITE)
 		if f != null:
 			f.store_string(str(stats))
@@ -460,18 +484,19 @@ func _trigger(kind: String) -> void:
 	elif kind == "log-shift":
 		sim.set_params({"burstX": 0.05, "burstY": 0.10, "burstZ": 0.0, "burstAmt": 1.0})
 		_burst = 0.25
-		sim.burst_sparks(28)
+		if _embers != null:
+			_embers.restart()
 	else:
 		var a := _rng.randf() * TAU
 		var rr := sqrt(_rng.randf()) * 0.18
 		sim.set_params({"burstX": cos(a) * rr, "burstY": 0.12, "burstZ": sin(a) * rr, "burstAmt": 0.7})
 		_burst = 0.12
-		sim.burst_sparks(12)
+		if _embers != null:
+			_embers.restart()
 
 
 func _spawn_initial_sparks() -> void:
-	if sim != null:
-		sim.burst_sparks(60)
+	pass
 
 
 func _update_sparks(dt: float) -> void:

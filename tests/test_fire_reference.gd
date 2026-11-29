@@ -9,10 +9,11 @@ const FireSim = preload("res://scripts/fire/fire_sim.gd")
 
 const COMPUTE_SHADERS := [
 	"geo", "adv1", "adv2", "curl", "forces", "div", "smooth", "restrict",
-	"prolong", "project", "lights", "sharpen", "noise_gen", "curl_gen", "stats", "profile", "sparks",
+	"prolong", "project", "lights", "sharpen", "noise_gen", "curl_gen", "stats", "profile", "sparks", "downsample",
 ]
 const RENDER_SHADERS := [
 	"fire_volume.gdshader", "fire_surface.gdshader", "fire_spark.gdshader", "fire_slice.gdshader",
+	"fire_ember.gdshader",
 ]
 
 var _failures: Array[String] = []
@@ -141,7 +142,7 @@ func _check_api() -> void:
 	var sim: RefCounted = FireSim.new()
 	for method in ["initialize", "prepare", "step", "reset", "compute_stats", "compute_profile",
 			"state_texture", "sharp_state_texture", "s2_texture", "curl_texture",
-			"blackbody_texture", "spark_texture", "burst_sparks", "lights", "set_params"]:
+			"blackbody_texture", "spark_texture", "burst_sparks", "velocity_at", "lights", "set_params"]:
 		_check("求解器 API %s" % method, sim.has_method(method))
 
 

@@ -68,6 +68,9 @@ var _spark_params_buf: RID
 var _spark_carry := 0.0
 var _spark_cursor := 0
 var _spark_burst_q := 0.0
+var _vel_buf: RID
+var _vel_small := Vector3i.ZERO
+var _vel_data := PackedFloat32Array()
 var _s_main: RID
 var _s2_main: RID
 var _s_sharp_main: RID
@@ -133,7 +136,7 @@ func initialize(main_rd: RenderingDevice, logs: PackedFloat32Array, seed_value: 
 
 func _compile_all() -> void:
 	var names := ["geo", "adv1", "adv2", "curl", "forces", "div", "smooth", "restrict",
-		"prolong", "project", "lights", "sharpen", "noise_gen", "curl_gen", "stats", "profile", "sparks"]
+		"prolong", "project", "lights", "sharpen", "noise_gen", "curl_gen", "stats", "profile", "sparks", "downsample"]
 	for name in names:
 		var path: String = SHADER_DIR + String(name) + ".glsl"
 		var compiled := _compile_shader(path)
@@ -302,6 +305,9 @@ func _create_buffers(logs: PackedFloat32Array) -> void:
 	_profile_buf = rd.storage_buffer_create(2048, _zero_bytes(2048))
 	_row_buf = rd.uniform_buffer_create(16, _zero_bytes(16))
 	_spark_params_buf = rd.uniform_buffer_create(48, _zero_bytes(48))
+	_vel_small = Vector3i((res.x + 3) / 4, (res.y + 3) / 4, (res.z + 3) / 4)
+	_vel_buf = rd.storage_buffer_create(_vel_small.x * _vel_small.y * _vel_small.z * 16,
+		_zero_bytes(_vel_small.x * _vel_small.y * _vel_small.z * 16))
 	_sharpen_buf = rd.uniform_buffer_create(16, _zero_bytes(16))
 	rd.buffer_update(_sharpen_buf, 0, 16, PackedFloat32Array([0.55, 0.0, 0.0, 0.0]).to_byte_array())
 
@@ -364,6 +370,9 @@ func _create_sets() -> void:
 	_sets["sparks"] = rd.uniform_set_create([
 		_uniform_buffer(0, _params_buf), _uniform_buffer(1, _spark_params_buf),
 		_image(2, _spark_local), _image(3, _vel), _image(4, _curl_local)], _shaders["sparks"], 0)
+	_sets["downsample"] = rd.uniform_set_create([
+		_uniform_buffer(0, _params_buf), _image(1, _vel),
+		_uniform_buffer(2, _vel_buf, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER)], _shaders["downsample"], 0)
 
 	_sets["smooth"] = []
 	_sets["restrict"] = []
@@ -537,7 +546,6 @@ func step(dt: float) -> void:
 		light_dt = time - _last_light_time
 	_last_light_time = time
 	_write_params(dt, light_dt)
-	_write_spark_params(dt)
 	var list := rd.compute_list_begin()
 	if not _geo_ready:
 		_dispatch(list, "geo", _sets["geo"], res)
@@ -552,7 +560,8 @@ func step(dt: float) -> void:
 	for cycle in vcycles:
 		_vcycle(list)
 	_dispatch(list, "project", _sets["project"], res)
-	_dispatch_groups(list, "sparks", _sets["sparks"], Vector3i(1, 1, 1))
+	_dispatch_groups(list, "downsample", _sets["downsample"],
+		Vector3i(ceili(_vel_small.x / 4.0), ceili(_vel_small.y / 4.0), ceili(_vel_small.z / 4.0)))
 	# light extraction (one workgroup per height band)
 	rd.compute_list_bind_compute_pipeline(list, _pipelines["lights"])
 	rd.compute_list_bind_uniform_set(list, _sets["lights"], 0)
@@ -564,6 +573,7 @@ func step(dt: float) -> void:
 	time += dt
 	frame += 1
 	_read_lights()
+	_read_velocity()
 
 
 func _vcycle(list: int) -> void:
@@ -648,6 +658,33 @@ func compute_profile() -> Array:
 			"hot": d[b + 6],
 		})
 	return rows
+
+
+func _read_velocity() -> void:
+	_vel_data = rd.buffer_get_data(_vel_buf).to_float32_array()
+
+
+## Trilinear sample of the coarse velocity field (4x4x4 cells) at a world position.
+func velocity_at(p: Vector3) -> Vector3:
+	if _vel_data.size() < 4:
+		return Vector3.ZERO
+	var s := _vel_small
+	var c := (p - origin) / (dx * 4.0) - Vector3(0.5, 0.5, 0.5)
+	var i0 := Vector3i(floor(c.x), floor(c.y), floor(c.z))
+	var f := c - Vector3(i0)
+	var acc := Vector3.ZERO
+	for k in 8:
+		var xb := (k & 1) != 0
+		var yb := (k & 2) != 0
+		var zb := (k & 4) != 0
+		var cc := Vector3i(
+			clampi(i0.x + (1 if xb else 0), 0, s.x - 1),
+			clampi(i0.y + (1 if yb else 0), 0, s.y - 1),
+			clampi(i0.z + (1 if zb else 0), 0, s.z - 1))
+		var w := (f.x if xb else 1.0 - f.x) * (f.y if yb else 1.0 - f.y) * (f.z if zb else 1.0 - f.z)
+		var o := ((cc.z * s.y + cc.y) * s.x + cc.x) * 4
+		acc += Vector3(_vel_data[o], _vel_data[o + 1], _vel_data[o + 2]) * w
+	return acc
 
 
 func _read_lights() -> void:
