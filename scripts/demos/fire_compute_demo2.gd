@@ -399,6 +399,3 @@ func _process(delta: float) -> void:
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
 
-
-
-
