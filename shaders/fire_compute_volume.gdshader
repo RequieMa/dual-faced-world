@@ -66,9 +66,11 @@ void fragment() {
 		float soot = clamp(s.g, 0.0, 1.0);
 		float fuel = clamp(s.b, 0.0, 1.0);
 		float density = soot * 1.0 + fuel * 0.08;
-		// 在体积采样里再叠一层细节湍流，避免 64³ 网格看起来像平滑色块。
-		float detail = fbm3(vec3(p.x * 7.0, p.y * 4.5 - TIME * 2.2, p.z * 7.0));
-		density *= mix(0.30, 1.18, detail);
+		// 在体积采样里再叠一层细节湍流，并做阈值化，撕出火舌而不是平滑色块。
+		float detail = fbm3(vec3(p.x * 9.0, p.y * 5.0 - TIME * 2.7, p.z * 9.0));
+		float fine = fbm3(vec3(p.x * 19.0 + 4.0, p.y * 11.0 - TIME * 4.1, p.z * 19.0));
+		density *= mix(0.10, 1.25, detail) * mix(0.35, 1.10, fine);
+		density = smoothstep(0.015, 0.22, density);
 		if (density < 0.002 || heat < 0.01) {
 			continue;
 		}
