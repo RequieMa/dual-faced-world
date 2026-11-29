@@ -10,6 +10,10 @@ const PRESSURE_SHADER := "res://shaders/fire_pressure.glsl"
 const PROJECT_SHADER := "res://shaders/fire_project.glsl"
 const CORRECT_SHADER := "res://shaders/fire_correct.glsl"
 const S2_SHADER := "res://shaders/fire_s2.glsl"
+const RESTRICT_SHADER := "res://shaders/fire_restrict.glsl"
+const PROLONG_SHADER := "res://shaders/fire_prolong.glsl"
+const COARSE := 32
+const COARSE_GROUPS := Vector3i(4, 4, 8)
 const VOLUME_SHADER := preload("res://shaders/fire_compute_volume.gdshader")
 
 var _main_rd: RenderingDevice
@@ -20,12 +24,16 @@ var _pressure_shader: RID
 var _project_shader: RID
 var _correct_shader: RID
 var _s2_shader: RID
+var _restrict_shader: RID
+var _prolong_shader: RID
 var _sim_pipeline: RID
 var _div_pipeline: RID
 var _pressure_pipeline: RID
 var _project_pipeline: RID
 var _correct_pipeline: RID
 var _s2_pipeline: RID
+var _restrict_pipeline: RID
+var _prolong_pipeline: RID
 var _param_buffer: RID
 var _state_local: Array[RID] = []
 var _state_main: Array[RID] = []
@@ -35,7 +43,9 @@ var _s2_local: Array[RID] = []
 var _s2_wrappers: Array[Texture3DRD] = []
 var _velocity: Array[RID] = []
 var _pressure: Array[RID] = []
+var _pressure_coarse: Array[RID] = []
 var _divergence: RID
+var _divergence_coarse: RID
 var _s2_current := 0
 var _state_current := 0
 var _velocity_current := 0
@@ -196,7 +206,9 @@ func _init_compute() -> void:
 	var project := _compile(PROJECT_SHADER)
 	var correct := _compile(CORRECT_SHADER)
 	var s2 := _compile(S2_SHADER)
-	if not sim.ok or not div.ok or not pressure.ok or not project.ok or not correct.ok or not s2.ok:
+	var restrict := _compile(RESTRICT_SHADER)
+	var prolong := _compile(PROLONG_SHADER)
+	if not sim.ok or not div.ok or not pressure.ok or not project.ok or not correct.ok or not s2.ok or not restrict.ok or not prolong.ok:
 		push_error("compute shader compile failed")
 		return
 	_sim_shader = sim.shader
@@ -205,12 +217,16 @@ func _init_compute() -> void:
 	_project_shader = project.shader
 	_correct_shader = correct.shader
 	_s2_shader = s2.shader
+	_restrict_shader = restrict.shader
+	_prolong_shader = prolong.shader
 	_sim_pipeline = sim.pipeline
 	_div_pipeline = div.pipeline
 	_pressure_pipeline = pressure.pipeline
 	_project_pipeline = project.pipeline
 	_correct_pipeline = correct.pipeline
 	_s2_pipeline = s2.pipeline
+	_restrict_pipeline = restrict.pipeline
+	_prolong_pipeline = prolong.pipeline
 	_param_buffer = _rd.uniform_buffer_create(32, PackedByteArray())
 
 	for i in 3:
@@ -223,6 +239,7 @@ func _init_compute() -> void:
 	for i in 2:
 		_velocity.append(_local_texture())
 		_pressure.append(_local_texture())
+		_pressure_coarse.append(_local_texture_size(COARSE))
 		var s2_main := _main_rd.texture_create(_format(), RDTextureView.new(), [])
 		_s2_main.append(s2_main)
 		_s2_local.append(_share_to_local(s2_main))
@@ -230,6 +247,7 @@ func _init_compute() -> void:
 		s2_wrapper.texture_rd_rid = s2_main
 		_s2_wrappers.append(s2_wrapper)
 	_divergence = _local_texture()
+	_divergence_coarse = _local_texture_size(COARSE)
 	_material.set_shader_parameter("fire_state", _state_wrappers[0])
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[0])
 	_material.set_shader_parameter("blackbody_lut", _make_blackbody_lut())
@@ -253,10 +271,14 @@ func _compile(path: String) -> Dictionary:
 
 
 func _format() -> RDTextureFormat:
+	return _format_size(SIZE)
+
+
+func _format_size(size: int) -> RDTextureFormat:
 	var fmt := RDTextureFormat.new()
-	fmt.width = SIZE
-	fmt.height = SIZE
-	fmt.depth = SIZE
+	fmt.width = size
+	fmt.height = size
+	fmt.depth = size
 	fmt.texture_type = RenderingDevice.TEXTURE_TYPE_3D
 	fmt.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
 	fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
@@ -269,6 +291,10 @@ func _format() -> RDTextureFormat:
 
 func _local_texture() -> RID:
 	return _rd.texture_create(_format(), RDTextureView.new(), [])
+
+
+func _local_texture_size(size: int) -> RID:
+	return _rd.texture_create(_format_size(size), RDTextureView.new(), [])
 
 
 func _share_to_local(main_tex: RID) -> RID:
@@ -328,6 +354,28 @@ func _make_pressure_set(src: int, dst: int) -> RID:
 	], _pressure_shader, 0)
 
 
+func _make_restrict_set() -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _divergence),
+		_uniform_image(1, _divergence_coarse)
+	], _restrict_shader, 0)
+
+
+func _make_pressure_coarse_set(src: int, dst: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _pressure_coarse[src]),
+		_uniform_image(1, _divergence_coarse),
+		_uniform_image(2, _pressure_coarse[dst])
+	], _pressure_shader, 0)
+
+
+func _make_prolong_set(src: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _pressure_coarse[src]),
+		_uniform_image(1, _pressure[0])
+	], _prolong_shader, 0)
+
+
 func _make_project_set(vel_in: int, p: int, vel_out: int) -> RID:
 	return _rd.uniform_set_create([
 		_uniform_image(0, _velocity[vel_in]),
@@ -381,9 +429,13 @@ func _blackbody(t: float) -> Color:
 
 
 func _run_pass(list: int, pipeline: RID, set: RID) -> void:
+	_run_pass_groups(list, pipeline, set, GROUPS)
+
+
+func _run_pass_groups(list: int, pipeline: RID, set: RID, groups: Vector3i) -> void:
 	_rd.compute_list_bind_compute_pipeline(list, pipeline)
 	_rd.compute_list_bind_uniform_set(list, set, 0)
-	_rd.compute_list_dispatch(list, GROUPS.x, GROUPS.y, GROUPS.z)
+	_rd.compute_list_dispatch(list, groups.x, groups.y, groups.z)
 	_rd.compute_list_add_barrier(list)
 
 
@@ -399,6 +451,7 @@ func _process(delta: float) -> void:
 	var state_corrected := (state_forward + 1) % 3
 	var vel_out := 1 - _velocity_current
 	_rd.texture_clear(_pressure[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
+	_rd.texture_clear(_pressure_coarse[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
 	var list := _rd.compute_list_begin()
 	_run_pass(list, _sim_pipeline,
 		_make_sim_set(_velocity_current, vel_out, _state_current, state_forward))
@@ -407,9 +460,20 @@ func _process(delta: float) -> void:
 	var s2_out := 1 - _s2_current
 	_run_pass(list, _s2_pipeline, _make_s2_set(state_forward, vel_out, _s2_current, s2_out))
 	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
+	# V-cycle: restrict divergence -> coarse Jacobi -> prolong -> fine smoothing.
+	_run_pass_groups(list, _restrict_pipeline, _make_restrict_set(), COARSE_GROUPS)
+	var coarse_src := 0
+	var coarse_dst := 1
+	for i in 12:
+		_run_pass_groups(list, _pressure_pipeline,
+			_make_pressure_coarse_set(coarse_src, coarse_dst), COARSE_GROUPS)
+		var tmp := coarse_src
+		coarse_src = coarse_dst
+		coarse_dst = tmp
+	_run_pass(list, _prolong_pipeline, _make_prolong_set(coarse_src))
 	var pressure_src := 0
 	var pressure_dst := 1
-	for i in 30:
+	for i in 8:
 		_run_pass(list, _pressure_pipeline, _make_pressure_set(pressure_src, pressure_dst))
 		var tmp := pressure_src
 		pressure_src = pressure_dst
@@ -425,8 +489,9 @@ func _process(delta: float) -> void:
 	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[_s2_current])
 	if _label != null:
-		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
+		_label.text = "GPU compute fire v2 | 64^3 | V-cycle pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 

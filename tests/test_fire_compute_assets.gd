@@ -10,6 +10,8 @@ const FILES := [
 	"res://shaders/fire_pressure.glsl",
 	"res://shaders/fire_project.glsl",
 	"res://shaders/fire_s2.glsl",
+	"res://shaders/fire_restrict.glsl",
+	"res://shaders/fire_prolong.glsl",
 	"res://shaders/fire_compute_volume.gdshader",
 	"res://shaders/fire_wood.gdshader",
 	"res://shaders/fire_rock.gdshader",
