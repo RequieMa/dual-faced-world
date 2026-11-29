@@ -13,7 +13,7 @@ const COMPUTE_SHADERS := [
 ]
 const RENDER_SHADERS := [
 	"fire_volume.gdshader", "fire_surface.gdshader", "fire_spark.gdshader", "fire_slice.gdshader",
-	"fire_ember.gdshader",
+	"fire_ember.gdshader", "fire_camera.gdshader",
 ]
 
 var _failures: Array[String] = []

@@ -46,6 +46,9 @@ var _slice: MeshInstance3D
 var _volume: MeshInstance3D
 var _scenery: Node3D
 var _env: Environment
+var _world_env: WorldEnvironment
+var _sub: SubViewport
+var _post_rect: TextureRect
 var _capture_done := false
 
 
@@ -87,15 +90,15 @@ func _build_stage() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.25, 0.32, 0.5)
 	env.ambient_light_energy = 0.03
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 8.0
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = 1.0
 	env.glow_enabled = true
 	env.glow_intensity = 1.0
 	env.glow_bloom = 0.15
 	env.glow_hdr_threshold = 0.65
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	add_child(world_env)
+	_world_env = WorldEnvironment.new()
+	_world_env.environment = env
+	add_child(_world_env)
 	_env = env
 	_scenery = Node3D.new()
 	add_child(_scenery)
@@ -154,6 +157,31 @@ func _build_stage() -> void:
 	_label.add_theme_font_size_override("font_size", 14)
 	_label.add_theme_color_override("font_color", Color(0.92, 0.72, 0.48))
 	layer.add_child(_label)
+	_setup_camera_tonemap()
+
+
+func _setup_camera_tonemap() -> void:
+	_sub = SubViewport.new()
+	_sub.size = Vector2i(1280, 720)
+	_sub.use_hdr_2d = true
+	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_sub.msaa_3d = Viewport.MSAA_4X
+	add_child(_sub)
+	for n in [_world_env, _scenery, _camera, _volume, _slice]:
+		n.reparent(_sub)
+	var rect := TextureRect.new()
+	rect.texture = _sub.get_texture()
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/fire/fire_camera.gdshader")
+	rect.material = mat
+	var cl := CanvasLayer.new()
+	cl.layer = -1
+	add_child(cl)
+	cl.add_child(rect)
+	_post_rect = rect
 
 
 func _surface_material(kind: int) -> ShaderMaterial:
