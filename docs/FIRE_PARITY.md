@@ -51,3 +51,17 @@ solver, the SDF scene/light bounce, and the wide curling flame sheets.
 
 Do not claim parity or integrate this into the main stage until a screenshot
 comparison against the reference has been accepted by the project owner.
+
+## Round 36 final status
+
+At the end of the current goal rounds this remains a **prototype**, not a
+faithful replication:
+
+- the standalone demo is stable and inspectable at `scenes/demo_fire_compute2.tscn`;
+- the full multigrid/SDF/scene-lighting parity work is still outstanding;
+- main-stage integration is intentionally not attempted without visual acceptance;
+- the last verified test run is 30 suites PASS.
+
+The next concrete step is not another parameter tweak: it is a side-by-side
+screenshot/parity gate against the reference, followed by the remaining
+multigrid and SDF scene work if the comparison is accepted.
