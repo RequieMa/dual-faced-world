@@ -16,15 +16,15 @@ const TOON_SHADER := preload("res://shaders/creature_toon.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/anime_outline.gdshader")
 
 const WALK_Y := 0.13
-const BODY_RINGS := 56
-const BODY_SIDES := 16
+const BODY_RINGS := 72
+const BODY_SIDES := 18
 const LIMB_RINGS := 10
 const LIMB_SIDES := 8
 const MEMB_U := 12
 const MEMB_V := 7
 const RIM_SIDES := 5
 const RIM_RADIUS := 0.0055
-const OUTLINE_WIDTH := 0.011
+const OUTLINE_WIDTH := 0.007
 const BONE_COLOR := Color("#c9705a")
 
 
@@ -764,8 +764,8 @@ func _build_nodes() -> void:
 	head_instance.material_override = _toon_material()
 	head_group.add_child(head_instance)
 
-	# 眼
-	var eye_material := _unshaded(eye_color)
+	# 眼：参考里眼球有 hullMat 描边壳，这里用带描边的 toon 材质；高光仍是纯白 unshaded。
+	var eye_material := _toon_material(eye_color)
 	var shine_material := _unshaded(Color.WHITE)
 	for side in [1, -1]:
 		var eye := Node3D.new()

@@ -47,15 +47,15 @@ godot --path . --scene scenes/demo_squirrel.tscn
    减去四角双线性项；沿体侧法线叠鼓风（地面下垂、空中鼓胀 + 沿 `u` 传播的行波），
    边界处用 `sin(πu)sin(πv)` 归零；外缘再扫一根深色细管。
 6. **头是挤压球**：前部拉出吻部、压扁、按顶点位置着色；耳是参数化叶面（双层，内粉）。
-7. **配色、几何、姿态参数**全部来自参考的数值，没有另调。
+7. **配色、几何、姿态参数**取自参考的数值（除文末「已知差异」列出的几处偏差）。
 
 ## 移植时踩到的三个坑（都已在代码注释里标注）
 
 - **绕序**：Godot 的正反面约定与右手螺旋相反（`PlaneMesh` 的三角形法线朝 −Y，而法线存 +Y）。
   所以参考里每个三角形的索引都反着写，否则网格会内外翻。
-- **顶点色是线性空间**：genome 里的 hex 是 sRGB，直接塞进 `ARRAY_COLOR` 会整体偏白
-  （`tint` 这种 `source_color` uniform 会被引擎转换，顶点色不会）。所有顶点色写入都过
-  `Color.srgb_to_linear()`。
+- **写进 COLOR 通道的颜色是线性空间**：genome 里的 hex 是 sRGB，直接塞进 `ARRAY_COLOR`
+  / MultiMesh 实例色会整体偏白（`tint` 这种 `source_color` uniform 引擎会转，顶点色不会）。
+  所有顶点色与实例色都过 `Color.srgb_to_linear()`。
 - **法线用解析式**：管道的法线直接由椭圆径向 + 半径锥度给出，不每帧
   `computeVertexNormals()`；翼膜用网格中心差分。省下的时间就是每帧全网格重建的预算。
 
@@ -65,23 +65,46 @@ godot --path . --scene scenes/demo_squirrel.tscn
 | --- | --- | --- |
 | 地面像素 | (207,189,161) | (215,194,161) |
 | 身体像素 | (228,194,151) | 同色系，略偏亮 |
+| 草地像素（绿像素均值） | (111,128,79) | (134,150,95) |
 | 光照结构 | hemi 0.55 + sun 0.75、无 tone mapping | 环境光 0.30 + 太阳 1.0、`TONE_MAPPER_LINEAR` |
 
 ## 性能
 
-- 每帧重建：身体 56×16、4 条肢 10×8、2 片翼膜 12×7、2 根描边管 12×5 —— 约 1.4k 顶点。
-- `glider_creature.gd` 的 `tick()`（骨架 + 全部网格重建）实测 **0.70 ms/帧**（RTX 3070 Ti，
-  60 FPS，106 draw call）。
+- 每帧重建：身体 72×18、4 条肢 10×8、2 片翼膜 12×7、2 根描边管 12×5 —— 约 1.5k 顶点
+  （与参考的 72/18 一致）。
+- `glider_creature.gd` 的 `tick()`（骨架 + 全部网格重建）实测 **0.82 ms/帧**（RTX 3070 Ti，
+  60 FPS，约 100 draw call）。
 - 顶点色、索引都是一次性烘焙，每帧只写 `position` / `normal`，然后
   `clear_surfaces() + add_surface_from_arrays()`。
+
+## 测试
+
+`tests/test_glider_creature.gd`，52 条断言，headless 跑：
+
+```bash
+godot --headless --path . --script tests/test_glider_creature.gd
+```
+
+其中与「每帧重扫」直接相关的断言（做过变异测试验证：把 `_rebuild_body()` 注释掉会红
+`走两步之后身体顶点真的被重扫了 0/1298`）：
+
+- 第 0 环中心 ≈ `head - origin`、最后一环中心 ≈ 尾巴尖；
+- 走 20 帧后超过一半身体顶点位移 > 1e-3；
+- 翼膜 Coons 四角分别咬在肩/胯/前后脚上（2cm 容差）；
+- 顶点色里能找到 `fur.srgb_to_linear()`（防止颜色空间回退）；
+- 挪到 100m 外网格仍然写在局部空间；
+- 输入链路（滚轮/拖动/悬停/点击）、换个体、dt 钳制。
 
 ## 已知差异 / 未做完
 
 - 曲线用均匀参数 Catmull-Rom，参考是 centripetal：控制点间距够均匀，肉眼无差；
   若把 `seg_len`/`tail_seg` 拉到差异很大，中段会略微过冲。
 - 参考里身体底部会切进地面（`WALK_Y 0.13` < 身体半径），复刻保留了这个行为。
-- demo 相机拉到最远（12m）时仍可能钻进树冠 —— 参考也没做相机碰撞；
-  树的位置已经从 6~12m 推到 8.5~14m 减少概率。
+- 眼球用带描边的 toon 材质，参考是 MeshPhong（有球面高光）：近景少一点湿润感。
+- 草地用 `MultiMesh`（210 根一次 draw）而不是 210 个 Mesh，颜色/高度已按参考校正，
+  但光照比参考略亮 10~15%。
+- 参考有 `prefers-color-scheme` 深色主题；demo 只做了参考默认的浅色主题。
+- 相机钻进树冠在参考里没有处理，这里用树冠包围球把相机推回来（`_avoid_canopies`）。
 - **主场景里的两只飞鼠**（`scripts/room_demo/flying_squirrel.gd`）仍是旧的 primitive 模型，
   它们有自己的巡游/叼道具/避火行为与回归测试。要换成这套动态模型，需要一个
   「行为驱动 creature」的适配层（把 `global_position`/朝向喂给 `pos`/`ang`，再按 0.34m 缩放），

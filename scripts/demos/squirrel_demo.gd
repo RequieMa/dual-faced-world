@@ -35,6 +35,7 @@ var focus := Vector3(0.0, 0.3, 0.0)
 var _last_input := -1.0e9
 var _wander_at := 0.0
 var _drag := false
+var _left_down := false
 var _drag_origin := Vector2.ZERO
 var _seed_label: Label
 var _bones_button: Button
@@ -57,6 +58,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if squirrel == null:
 		return
+	# 参考把 dt 钳在 0.05；大 hitch 时不让整副骨架瞬移。
+	delta = minf(delta, 0.05)
 	var now := Time.get_ticks_msec()
 	# 无人操作时随机游走，偶尔自己滑翔一次（参考里的 wander）。
 	if now - _last_input > 5000.0 and now > _wander_at:
@@ -100,6 +103,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if button.button_index == MOUSE_BUTTON_LEFT:
+			# 自己跟踪按下状态：比 Input.is_mouse_button_pressed 更稳（松开事件在窗外也能收到），
+			# 顺带让拖动逻辑可以 headless 测试。
+			_left_down = button.pressed
 			if button.pressed:
 				_drag_origin = button.position
 				_drag = false
@@ -115,7 +121,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			dist_c = clampf(dist_c * exp(0.12), 1.8, 12.0)
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if _left_down:
 			if not _drag and motion.position.distance_to(_drag_origin) > 6.0:
 				_drag = true
 			if _drag:
@@ -264,8 +270,8 @@ func _build_grove() -> void:
 
 	for i in 11:
 		var angle := float(i) / 11.0 * TAU + rng.randf() * 0.4
-		# 比参考的 6~12 再推远一点：参考的相机半径最远约 9m，树太近会钻进树冠。
-		var radius := 8.5 + rng.randf() * 5.5
+		# 参考就是 6~12m；镜头钻进树冠交给 _avoid_canopies 处理。
+		var radius := 6.0 + rng.randf() * 6.0
 		var height := 2.4 + rng.randf() * 2.4
 		var bend := (rng.randf() - 0.5) * 0.5
 		var trunk := MeshInstance3D.new()
@@ -312,6 +318,8 @@ func _build_grass(rng: RandomNumberGenerator) -> void:
 	blade.height = 0.22
 	blade.radial_segments = 4
 	blade.rings = 1
+	# 参考用 cone.translate(0,.11,0) 把圆锥底边挪到 y=0；CylinderMesh 的原点在中心。
+	var blade_base := 0.11
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
@@ -328,18 +336,17 @@ func _build_grass(rng: RandomNumberGenerator) -> void:
 			basis = Basis(Vector3.UP, rng.randf() * TAU) * basis
 			basis = basis * Basis(Vector3.BACK, (rng.randf() - 0.5) * 0.6)
 			basis = basis.scaled(Vector3.ONE * scale_factor)
-			var offset := Vector3((rng.randf() - 0.5) * 0.12, 0.0, (rng.randf() - 0.5) * 0.12)
+			var offset := Vector3((rng.randf() - 0.5) * 0.12, blade_base * scale_factor,
+				(rng.randf() - 0.5) * 0.12)
 			multimesh.set_instance_transform(count, Transform3D(basis, center + offset))
-			multimesh.set_instance_color(count, LEAF2.lerp(LEAF, rng.randf()))
+			# 实例色同样走线性管线，sRGB 直塞会发白。
+			multimesh.set_instance_color(count, LEAF2.lerp(LEAF, rng.randf()).srgb_to_linear())
 			count += 1
 	var grass := MultiMeshInstance3D.new()
 	grass.name = "Grass"
 	grass.multimesh = multimesh
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	grass.material_override = material
+	# 参考的草用的是同一套 toon 材质（不加描边，210 根一起画一次）。
+	grass.material_override = _toon_flat(Color.WHITE)
 	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(grass)
 
@@ -419,13 +426,23 @@ func _build_hud() -> void:
 	bar.add_child(_bones_button)
 
 	var caption := Label.new()
-	caption.text = CAPTION
+	caption.text = " " + CAPTION + " "
 	caption.add_theme_font_override("font", _ui_font)
 	caption.add_theme_font_size_override("font_size", 12)
 	caption.add_theme_color_override("font_color", Color("#f6ede2"))
 	caption.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 	caption.add_theme_constant_override("shadow_offset_y", 1)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# 参考这里是一条深色半透明 pill，否则浅色地面上的白字看不清。
+	var pill := StyleBoxFlat.new()
+	pill.bg_color = Color(36 / 255.0, 27 / 255.0, 22 / 255.0, 0.78)
+	pill.set_corner_radius_all(3)
+	pill.content_margin_left = 12.0
+	pill.content_margin_right = 12.0
+	pill.content_margin_top = 4.0
+	pill.content_margin_bottom = 4.0
+	caption.add_theme_stylebox_override("normal", pill)
 	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM,
 		Control.PRESET_MODE_MINSIZE, 22)
 	layer.add_child(caption)
@@ -467,6 +484,14 @@ func _scenery_material(color: Color, outline_width: float) -> ShaderMaterial:
 	hull.set_shader_parameter("outline_width", outline_width)
 	hull.set_shader_parameter("outline_color", Color("#3b2a21"))
 	material.next_pass = hull
+	return material
+
+
+## 只有三阶 toon、不描边（草这种大量小物件用）。
+func _toon_flat(color: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = TOON_SHADER
+	material.set_shader_parameter("tint", color)
 	return material
 
 

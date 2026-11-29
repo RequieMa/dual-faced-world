@@ -1,6 +1,9 @@
 extends SceneTree
-## 蜜袋鼯复刻回归：genome 可复现、骨架/步态/滑翔在跑、翼膜展开、两骨 IK、
-## 尾巴不穿地，以及独立 demo 真的换了动态模型（不再是旧的静态摆件）。
+## 蜜袋鼯复刻回归。
+##
+## 重点（吸收独立评审 B2）：断言必须能证伪「静态摆件」——
+## 网格顶点要真的跟着骨架动、翼膜四角要咬在前后脚上、局部坐标要随 origin 重基、
+## 顶点色要线性化、草/输入/换个体这些链路都要有可失败的断言。
 
 const GENOME := preload("res://scripts/creature/glider_genome.gd")
 const CREATURE := preload("res://scripts/creature/glider_creature.gd")
@@ -70,19 +73,75 @@ func _creature_tests() -> void:
 	creature.setup(GENOME.new(1), Vector3(0, 0, 0), 0.0)
 
 	var tube = creature.body_tube
-	_check("身体+尾巴是一根管道", tube != null and tube.rings >= 32 and tube.sides >= 8,
+	_check("身体+尾巴是一根管道", tube != null and tube.rings >= 64 and tube.sides >= 16,
 		"%s x %s" % [tube.rings, tube.sides])
-	_check("顶点数与环x边一致", creature.body_vertex_count() == tube.rings * tube.sides + 2,
-		"%s vs %s" % [creature.body_vertex_count(), tube.rings * tube.sides + 2])
+
+	var body_arrays: Array = tube.mesh.surface_get_arrays(0)
+	var body_verts: PackedVector3Array = body_arrays[Mesh.ARRAY_VERTEX]
+	_check("管道网格真的建出来了",
+		body_verts.size() == tube.rings * tube.sides + 2,
+		"%s vs %s" % [body_verts.size(), tube.rings * tube.sides + 2])
 	_check("有四个肢管", creature.limbs.size() == 4, str(creature.limbs.size()))
 	_check("有左右两片翼膜", creature.membranes.size() == 2, str(creature.membranes.size()))
 	_check("眼睛/耳朵/手掌都建出来了",
 		creature.eyes.size() == 2 and creature.ears.size() == 2 and creature.hands.size() == 4,
 		"%s / %s / %s" % [creature.eyes.size(), creature.ears.size(), creature.hands.size()])
-
 	_check("头部法线朝外", _head_normals_outward(creature.head_mesh))
 
-	# 行走：目标在 6m 外，边走边看有没有迈步。
+	# --- 骨架 → 网格绑定（这是「每帧重扫」的核心，静态摆件必挂）--------------
+	var origin: Vector3 = creature.origin
+	var first_ring := _ring_center(body_verts, 0, tube.sides)
+	_check("第 0 环咬在头部",
+		first_ring.distance_to(creature.head - origin) < 0.2,
+		"%s vs %s" % [first_ring, creature.head - origin])
+	var last_ring := _ring_center(body_verts, tube.rings - 1, tube.sides)
+	var tail_tip: Vector3 = creature.tail[creature.tail.size() - 1]
+	_check("最后一环咬在尾巴尖",
+		last_ring.distance_to(tail_tip - origin) < 0.2,
+		"%s vs %s" % [last_ring, tail_tip - origin])
+
+	var before := body_verts
+	for i in 20:
+		creature.tick(STEP, Vector3(6.0, 0.0, 0.0))
+	var after := _body_vertices(creature)
+	var moved := 0
+	for i in after.size():
+		if after[i].distance_to(before[i]) > 1e-3:
+			moved += 1
+	_check("走两步之后身体顶点真的被重扫了",
+		moved > after.size() / 2, "%s / %s" % [moved, after.size()])
+
+	# --- 局部坐标：节点移动时网格仍然贴在原点附近 -----------------------------
+	creature.pos = Vector3(100.0, 0.0, 100.0)
+	creature.tick(STEP, Vector3(100.0, 0.0, 100.0))
+	var far_verts := _body_vertices(creature)
+	var furthest := 0.0
+	for vertex in far_verts:
+		furthest = maxf(furthest, vertex.length())
+	_check("网格写在局部空间（挪到 100m 外也不炸）",
+		creature.position.distance_to(Vector3(100.0, 0.0, 100.0)) < 0.5 and furthest < 3.0,
+		"node=%s max=%s" % [creature.position, furthest])
+
+	# --- 顶点色：烘焙过、并且转成线性空间 -------------------------------------
+	var colors: PackedColorArray = body_arrays[Mesh.ARRAY_COLOR]
+	var distinct := {}
+	for color in colors:
+		distinct["%.3f|%.3f|%.3f" % [color.r, color.g, color.b]] = true
+	_check("顶点色不是一片白", distinct.size() >= 3, str(distinct.size()))
+	var linear_fur: Color = creature.fur.srgb_to_linear()
+	var found_linear_fur := false
+	for color in colors:
+		if absf(color.r - linear_fur.r) < 0.02 and absf(color.g - linear_fur.g) < 0.02 \
+				and absf(color.b - linear_fur.b) < 0.02:
+			found_linear_fur = true
+			break
+	_check("顶点色已从 sRGB 转线性（否则整体发白）", found_linear_fur,
+		"fur=%s linear=%s" % [creature.fur, linear_fur])
+
+	# --- 行走 ---------------------------------------------------------------
+	creature.pos = Vector3.ZERO
+	creature.ang = 0.0
+	creature.tick(STEP, Vector3(6.0, 0.0, 0.0))
 	var target := Vector3(6.0, 0.0, 0.0)
 	var start: Vector3 = creature.global_position
 	var any_step := false
@@ -92,14 +151,14 @@ func _creature_tests() -> void:
 			if leg.stepping:
 				any_step = true
 				break
-	var moved: float = creature.global_position.distance_to(start)
-	_check("会朝目标走动", moved > 0.3, str(moved))
+	var moved_distance: float = creature.global_position.distance_to(start)
+	_check("会朝目标走动", moved_distance > 0.3, str(moved_distance))
 	_check("行走时贴地", absf(creature.y - CREATURE.WALK_Y) < 0.05, str(creature.y))
 	_check("没有在空中展开", creature.gA < 0.1, str(creature.gA))
 	_check("地面行走有踏步", any_step)
 	var walk_span: float = creature.membrane_span()
 
-	# 滑翔：起飞后抬升、翼膜展开，最后自己落回地面。
+	# --- 滑翔 ---------------------------------------------------------------
 	var landing: Vector3 = creature.global_position + Vector3(4.0, 0.0, 0.0)
 	creature.takeoff(landing)
 	_check("takeoff 进入滑翔", creature.gliding)
@@ -117,22 +176,70 @@ func _creature_tests() -> void:
 	_check("滑翔会落回地面", not creature.gliding and creature.y < CREATURE.WALK_Y + 0.08,
 		"%s / %s" % [creature.gliding, creature.y])
 
-	# 两骨 IK：每根骨长都要对得上。
+	# --- 两骨 IK -------------------------------------------------------------
 	var ik_ok := true
 	var ik_detail := ""
 	for leg in creature.legs:
-		var first: float = leg.root.distance_to(leg.joint)
-		var second: float = leg.joint.distance_to(leg.end)
-		if absf(first - float(leg.a)) > 0.001 or absf(second - float(leg.b)) > 0.001:
+		var upper: float = leg.root.distance_to(leg.joint)
+		var lower: float = leg.joint.distance_to(leg.end)
+		if absf(upper - float(leg.a)) > 0.001 or absf(lower - float(leg.b)) > 0.001:
 			ik_ok = false
-			ik_detail = "a=%s/%s b=%s/%s" % [first, leg.a, second, leg.b]
+			ik_detail = "a=%s/%s b=%s/%s" % [upper, leg.a, lower, leg.b]
 	_check("两骨 IK 骨长守恒", ik_ok, ik_detail)
 
-	# 尾巴永不穿地 + 没有 NaN（多起落几轮）。
-	var mesh_finite := true
-	var tail_above := true
+	# --- 翼膜：Coons 四角必须咬在肩/胯/前后脚上 ------------------------------
+	var membrane_ok := true
+	var membrane_detail := ""
+	for membrane in creature.membranes:
+		var side := int(membrane.side)
+		var front_leg = null
+		var hind_leg = null
+		for leg in creature.legs:
+			if leg.side != side:
+				continue
+			if leg.front:
+				front_leg = leg
+			else:
+				hind_leg = leg
+		if front_leg == null or hind_leg == null:
+			membrane_ok = false
+			continue
+		if membrane.mesh.get_surface_count() == 0:
+			# 翼膜从没被提交过（例如重建被关掉）：直接判失败，而不是读空 surface 崩掉。
+			membrane_ok = false
+			membrane_detail = "翼膜没有 surface"
+			continue
+		var arrays: Array = membrane.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var rows: int = int(CREATURE.MEMB_U)
+		var cols: int = int(CREATURE.MEMB_V)
+		var local_origin: Vector3 = creature.origin
+		var corners := {
+			"F.root": [0, front_leg.root - local_origin],
+			"F.end": [cols - 1, front_leg.end - local_origin],
+			"H.root": [(rows - 1) * cols, hind_leg.root - local_origin],
+			"H.end": [rows * cols - 1, hind_leg.end - local_origin],
+		}
+		for label in corners:
+			var entry: Array = corners[label]
+			var actual: Vector3 = verts[int(entry[0])]
+			if actual.distance_to(entry[1]) > 0.02:
+				membrane_ok = false
+				membrane_detail = "%s: %s vs %s" % [label, actual, entry[1]]
+	_check("翼膜四角咬在肩/胯/脚上", membrane_ok, membrane_detail)
+
+	# --- 尾巴：长度守恒 + 不穿地 + 全部网格无 NaN ----------------------------
+	var tail_length := 0.0
+	for j in range(1, creature.tail.size()):
+		tail_length += creature.tail[j].distance_to(creature.tail[j - 1])
+	var expected_tail: float = float(creature.tail_n) * float(creature._tail_seg)
+	_check("尾巴长度 ≈ 节数 × 节长",
+		tail_length > expected_tail * 0.85 and tail_length < expected_tail * 1.05,
+		"%s vs %s" % [tail_length, expected_tail])
+
 	var random := RandomNumberGenerator.new()
 	random.seed = 99
+	var tail_above := true
 	for i in 400:
 		var wander := Vector3(random.randf_range(-4, 4), 0.0, random.randf_range(-4, 4))
 		if i % 120 == 0:
@@ -141,12 +248,10 @@ func _creature_tests() -> void:
 		for point in creature.tail:
 			if point.y < -0.02:
 				tail_above = false
-		if i % 40 == 0 and not _tube_vertices_finite(creature.body_tube):
-			mesh_finite = false
 	_check("尾巴不会穿到地下", tail_above)
-	_check("管道顶点没有 NaN/Inf", mesh_finite)
+	_check("所有网格顶点没有 NaN/Inf", _all_mesh_vertices_finite(creature))
 
-	# 骨架叠加：开关 + 顶点数。
+	# --- 骨骼叠加 -----------------------------------------------------------
 	creature.set_bones_visible(true)
 	creature.tick(STEP, Vector3.ZERO)
 	var bone_arrays: Array = creature.bones_instance.mesh.surface_get_arrays(0)
@@ -167,6 +272,7 @@ func _demo_tests() -> void:
 	var demo := packed.instantiate()
 	root.add_child(demo)
 	demo._process(0.016)
+
 	var creature_count := 0
 	for node in demo.find_children("*", "Node3D", true, false):
 		if node.get_script() == CREATURE:
@@ -174,10 +280,107 @@ func _demo_tests() -> void:
 	_check("demo 里跑的是新 creature", creature_count == 1, str(creature_count))
 	var squirrel = demo.get("squirrel")
 	_check("demo 暴露 squirrel 句柄", squirrel != null and squirrel.get_script() == CREATURE)
-	_check("demo 场景里没有旧的静态模型",
-		demo.find_child("GliderVisual", true, false) == null)
+
+	# --- 输入链路 -----------------------------------------------------------
+	var zoom_before: float = demo.dist_c
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(576.0, 324.0)
+	demo._unhandled_input(wheel)
+	_check("滚轮缩放", demo.dist_c < zoom_before, "%s -> %s" % [zoom_before, demo.dist_c])
+
+	var yaw_before: float = demo.yaw
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(500.0, 300.0)
+	demo._unhandled_input(press)
+	var drag := InputEventMouseMotion.new()
+	drag.position = Vector2(570.0, 310.0)
+	drag.relative = Vector2(70.0, 10.0)
+	demo._unhandled_input(drag)
+	_check("拖动转视角", not is_equal_approx(demo.yaw, yaw_before),
+		"%s -> %s" % [yaw_before, demo.yaw])
+
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = Vector2(570.0, 310.0)
+	var target_before: Vector3 = demo.target
+	demo._unhandled_input(release)
+	_check("拖完松开不会当成点击", demo.target.distance_to(target_before) < 1e-6)
+
+	var hover := InputEventMouseMotion.new()
+	hover.position = Vector2(300.0, 600.0)
+	hover.relative = Vector2(-200.0, 200.0)
+	demo._unhandled_input(hover)
+	_check("悬停会让它爬过去", demo.target.distance_to(target_before) > 0.05,
+		"%s -> %s" % [target_before, demo.target])
+
+	# 点画面下方（离焦点较远）应该触发滑翔。
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(576.0, 600.0)
+	demo._unhandled_input(click)
+	var click_release := InputEventMouseButton.new()
+	click_release.button_index = MOUSE_BUTTON_LEFT
+	click_release.pressed = false
+	click_release.position = Vector2(576.0, 600.0)
+	demo._unhandled_input(click_release)
+	var landed = demo.get("squirrel")
+	_check("点击远处触发滑翔或至少换了目标",
+		bool(landed.gliding) or demo.target.distance_to(target_before) > 0.05,
+		str(landed.gliding))
+
+	# --- 换一只 -------------------------------------------------------------
+	var previous = demo.squirrel
+	var previous_seed: int = demo.seed_value
+	demo._regenerate()
+	_check("换一只是新个体", demo.squirrel != previous)
+	_check("旧个体被释放", previous.is_queued_for_deletion())
+	_check("换一只换了 seed", demo.seed_value != previous_seed,
+		"%s -> %s" % [previous_seed, demo.seed_value])
+
+	# --- dt 钳制：一帧卡 1 秒也不该瞬移 -------------------------------------
+	var before_pos: Vector3 = demo.squirrel.pos
+	demo._process(1.0)
+	_check("大 hitch 不会让它瞬移", demo.squirrel.pos.distance_to(before_pos) < 2.0,
+		"%s -> %s" % [before_pos, demo.squirrel.pos])
+
 	root.remove_child(demo)
 	demo.free()
+
+
+func _body_vertices(creature) -> PackedVector3Array:
+	var arrays: Array = creature.body_tube.mesh.surface_get_arrays(0)
+	return arrays[Mesh.ARRAY_VERTEX]
+
+
+func _ring_center(vertices: PackedVector3Array, ring: int, sides: int) -> Vector3:
+	var sum := Vector3.ZERO
+	for s in sides:
+		sum += vertices[ring * sides + s]
+	return sum / float(sides)
+
+
+func _all_mesh_vertices_finite(node: Node) -> bool:
+	for child in node.find_children("*", "MeshInstance3D", true, false):
+		var instance := child as MeshInstance3D
+		if instance == null or instance.mesh == null:
+			continue
+		for surface in instance.mesh.get_surface_count():
+			var arrays: Array = instance.mesh.surface_get_arrays(surface)
+			if arrays.is_empty():
+				continue
+			var vertices = arrays[Mesh.ARRAY_VERTEX]
+			if vertices == null:
+				continue
+			for vertex in vertices:
+				if not (is_finite(vertex.x) and is_finite(vertex.y) and is_finite(vertex.z)):
+					return false
+	return true
 
 
 func _head_normals_outward(mesh: ArrayMesh) -> bool:
@@ -192,15 +395,6 @@ func _head_normals_outward(mesh: ArrayMesh) -> bool:
 	for i in vertices.size():
 		total += normals[i].dot(vertices[i])
 	return total > 0.0
-
-
-func _tube_vertices_finite(tube) -> bool:
-	var arrays: Array = tube.mesh.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	for vertex in vertices:
-		if not (is_finite(vertex.x) and is_finite(vertex.y) and is_finite(vertex.z)):
-			return false
-	return true
 
 
 func _check(label: String, condition: bool, detail: String = "") -> void:
