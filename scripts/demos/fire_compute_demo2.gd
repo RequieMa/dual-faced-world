@@ -13,7 +13,9 @@ const S2_SHADER := "res://shaders/fire_s2.glsl"
 const RESTRICT_SHADER := "res://shaders/fire_restrict.glsl"
 const PROLONG_SHADER := "res://shaders/fire_prolong.glsl"
 const COARSE := 32
+const COARSE2 := 16
 const COARSE_GROUPS := Vector3i(4, 4, 8)
+const COARSE2_GROUPS := Vector3i(2, 2, 4)
 const VOLUME_SHADER := preload("res://shaders/fire_compute_volume.gdshader")
 
 var _main_rd: RenderingDevice
@@ -44,8 +46,10 @@ var _s2_wrappers: Array[Texture3DRD] = []
 var _velocity: Array[RID] = []
 var _pressure: Array[RID] = []
 var _pressure_coarse: Array[RID] = []
+var _pressure_coarse2: Array[RID] = []
 var _divergence: RID
 var _divergence_coarse: RID
+var _divergence_coarse2: RID
 var _s2_current := 0
 var _state_current := 0
 var _velocity_current := 0
@@ -240,6 +244,7 @@ func _init_compute() -> void:
 		_velocity.append(_local_texture())
 		_pressure.append(_local_texture())
 		_pressure_coarse.append(_local_texture_size(COARSE))
+		_pressure_coarse2.append(_local_texture_size(COARSE2))
 		var s2_main := _main_rd.texture_create(_format(), RDTextureView.new(), [])
 		_s2_main.append(s2_main)
 		_s2_local.append(_share_to_local(s2_main))
@@ -248,6 +253,7 @@ func _init_compute() -> void:
 		_s2_wrappers.append(s2_wrapper)
 	_divergence = _local_texture()
 	_divergence_coarse = _local_texture_size(COARSE)
+	_divergence_coarse2 = _local_texture_size(COARSE2)
 	_material.set_shader_parameter("fire_state", _state_wrappers[0])
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[0])
 	_material.set_shader_parameter("blackbody_lut", _make_blackbody_lut())
@@ -361,6 +367,28 @@ func _make_restrict_set() -> RID:
 	], _restrict_shader, 0)
 
 
+func _make_restrict_set2() -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _divergence_coarse),
+		_uniform_image(1, _divergence_coarse2)
+	], _restrict_shader, 0)
+
+
+func _make_pressure_coarse2_set(src: int, dst: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _pressure_coarse2[src]),
+		_uniform_image(1, _divergence_coarse2),
+		_uniform_image(2, _pressure_coarse2[dst])
+	], _pressure_shader, 0)
+
+
+func _make_prolong2_set(src: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _pressure_coarse2[src]),
+		_uniform_image(1, _pressure_coarse[0])
+	], _prolong_shader, 0)
+
+
 func _make_pressure_coarse_set(src: int, dst: int) -> RID:
 	return _rd.uniform_set_create([
 		_uniform_image(0, _pressure_coarse[src]),
@@ -452,6 +480,7 @@ func _process(delta: float) -> void:
 	var vel_out := 1 - _velocity_current
 	_rd.texture_clear(_pressure[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
 	_rd.texture_clear(_pressure_coarse[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
+	_rd.texture_clear(_pressure_coarse2[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
 	var list := _rd.compute_list_begin()
 	_run_pass(list, _sim_pipeline,
 		_make_sim_set(_velocity_current, vel_out, _state_current, state_forward))
@@ -460,11 +489,21 @@ func _process(delta: float) -> void:
 	var s2_out := 1 - _s2_current
 	_run_pass(list, _s2_pipeline, _make_s2_set(state_forward, vel_out, _s2_current, s2_out))
 	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
-	# V-cycle: restrict divergence -> coarse Jacobi -> prolong -> fine smoothing.
+	# 3-level V-cycle: 64 -> 32 -> 16, solve, then prolong and smooth.
 	_run_pass_groups(list, _restrict_pipeline, _make_restrict_set(), COARSE_GROUPS)
+	_run_pass_groups(list, _restrict_pipeline, _make_restrict_set2(), COARSE2_GROUPS)
+	var c2_src := 0
+	var c2_dst := 1
+	for i in 8:
+		_run_pass_groups(list, _pressure_pipeline,
+			_make_pressure_coarse2_set(c2_src, c2_dst), COARSE2_GROUPS)
+		var tmp := c2_src
+		c2_src = c2_dst
+		c2_dst = tmp
+	_run_pass_groups(list, _prolong_pipeline, _make_prolong2_set(c2_src), COARSE_GROUPS)
 	var coarse_src := 0
 	var coarse_dst := 1
-	for i in 12:
+	for i in 6:
 		_run_pass_groups(list, _pressure_pipeline,
 			_make_pressure_coarse_set(coarse_src, coarse_dst), COARSE_GROUPS)
 		var tmp := coarse_src
@@ -489,9 +528,10 @@ func _process(delta: float) -> void:
 	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[_s2_current])
 	if _label != null:
-		_label.text = "GPU compute fire v2 | 64^3 | V-cycle pressure | %.1fs" % _time
+		_label.text = "GPU compute fire v2 | 64^3 | 3-level V-cycle | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 
 
