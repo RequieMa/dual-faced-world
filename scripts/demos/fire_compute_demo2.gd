@@ -50,8 +50,8 @@ func _build_scene() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.01, 0.012, 0.018)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.22, 0.28, 0.38)
-	env.ambient_light_energy = 0.25
+	env.ambient_light_color = Color(0.10, 0.13, 0.18)
+	env.ambient_light_energy = 0.10
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 1.0
@@ -65,13 +65,13 @@ func _build_scene() -> void:
 	plane.size = Vector2(12, 12)
 	floor.mesh = plane
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.09, 0.08, 0.075)
+	mat.albedo_color = Color(0.035, 0.030, 0.026)
 	mat.roughness = 1.0
 	floor.material_override = mat
 	add_child(floor)
 
 	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.075, 0.045, 0.03)
+	wood_mat.albedo_color = Color(0.035, 0.020, 0.012)
 	wood_mat.roughness = 1.0
 	for index in 4:
 		var log := MeshInstance3D.new()
@@ -92,7 +92,7 @@ func _build_scene() -> void:
 		sphere.height = sphere.radius * 1.35
 		stone.mesh = sphere
 		var stone_mat := StandardMaterial3D.new()
-		stone_mat.albedo_color = Color(0.18, 0.17, 0.16)
+		stone_mat.albedo_color = Color(0.11, 0.10, 0.095)
 		stone_mat.roughness = 1.0
 		stone.material_override = stone_mat
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
@@ -398,6 +398,7 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
 
 
 
