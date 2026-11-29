@@ -116,6 +116,36 @@ func _build_scene() -> void:
 			0.055, sin(angle) * (0.12 + 0.05 * (index % 4)))
 		add_child(coal)
 
+	var sparks := GPUParticles3D.new()
+	sparks.amount = 48
+	sparks.lifetime = 1.6
+	sparks.position = Vector3(0, 0.18, 0)
+	var spark_process := ParticleProcessMaterial.new()
+	spark_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	spark_process.emission_sphere_radius = 0.26
+	spark_process.direction = Vector3.UP
+	spark_process.spread = 35.0
+	spark_process.initial_velocity_min = 0.7
+	spark_process.initial_velocity_max = 1.9
+	spark_process.gravity = Vector3(0, -0.35, 0)
+	spark_process.scale_min = 0.5
+	spark_process.scale_max = 1.4
+	sparks.process_material = spark_process
+	var spark_mesh := QuadMesh.new()
+	spark_mesh.size = Vector2(0.028, 0.028)
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	spark_mat.albedo_color = Color(1.0, 0.42, 0.08)
+	spark_mat.emission_enabled = true
+	spark_mat.emission = Color(1.0, 0.35, 0.02)
+	spark_mat.emission_energy_multiplier = 3.0
+	spark_mesh.material = spark_mat
+	sparks.draw_pass_1 = spark_mesh
+	add_child(sparks)
+
 	_light = OmniLight3D.new()
 	_light.light_color = Color(1.0, 0.38, 0.08)
 	_light.light_energy = 4.0
