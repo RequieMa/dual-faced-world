@@ -86,8 +86,8 @@ func _initialize() -> void:
 		str(patrol.DASH_SPEED))
 	var dash_start: Vector3 = patrol.global_position
 	patrol.tick(0.2)
-	_check("dash 有明显位移", patrol.global_position.distance_to(dash_start) > 0.3,
-		str(patrol.global_position))
+	_check("dash 有起步位移且不是瞬移", patrol.global_position.distance_to(dash_start) > 0.05
+		and patrol.global_position.distance_to(dash_start) < 0.5, str(patrol.global_position))
 
 	# 内层：攻击并发出 caught。
 	target.global_position = Vector3(0.8, 0.0, 0.0)

@@ -22,6 +22,7 @@ var caught_count := 0
 
 var _waypoint_index := 0
 var _attack_cooldown := 0.0
+var _move_speed := 0.0
 var _nav_min := Vector3(-19.5, 0, -29.0)
 var _nav_max := Vector3(9.2, 0, -13.2)
 var _has_nav_bounds := false
@@ -75,6 +76,7 @@ func reset_patrol() -> void:
 	state = "patrol"
 	alert_remaining = 0.0
 	_attack_cooldown = 0.0
+	_move_speed = 0.0
 	_waypoint_index = 0
 	if not waypoints.is_empty():
 		global_position = waypoints[0]
@@ -120,6 +122,7 @@ func tick(delta: float) -> void:
 			return
 		if state == "alert":
 			alert_remaining = maxf(alert_remaining - delta, 0.0)
+			_move_speed = move_toward(_move_speed, 0.0, 5.0 * delta)
 			if alert_remaining > 0.0:
 				return
 			state = "slow"
@@ -141,7 +144,9 @@ func _target_distance() -> float:
 func _move_toward_target(speed: float, delta: float) -> void:
 	var point := _clamp_point(target.global_position)
 	point.y = 0.0
-	global_position = _clamp_point(global_position.move_toward(point, speed * delta))
+	# 不再瞬间切到全速：从 0 加速到冲刺速度。
+	_move_speed = move_toward(_move_speed, speed, 3.5 * delta)
+	global_position = _clamp_point(global_position.move_toward(point, _move_speed * delta))
 
 
 func _patrol(delta: float) -> void:
@@ -153,7 +158,8 @@ func _patrol(delta: float) -> void:
 		_waypoint_index = (_waypoint_index + 1) % waypoints.size()
 		point = _clamp_point(waypoints[_waypoint_index])
 		point.y = 0.0
-	global_position = _clamp_point(global_position.move_toward(point, PATROL_SPEED * delta))
+	_move_speed = move_toward(_move_speed, PATROL_SPEED, 2.5 * delta)
+	global_position = _clamp_point(global_position.move_toward(point, _move_speed * delta))
 
 
 func _attack() -> void:
