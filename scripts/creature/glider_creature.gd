@@ -117,6 +117,12 @@ var blink := 0.0
 var ear_tw := [0.0, 0.0]
 var fwd := Vector3.FORWARD
 var origin := Vector3.ZERO
+## 节点所在的地面高度（父节点单位）：geometry 的 y=0 对应这个高度。
+var base_height := 0.0
+## 描边宽度（模型空间）。整体缩放后要按 1/scale 放大才能保持世界尺寸。
+var outline_width := OUTLINE_WIDTH
+## 脚掌所在局部高度：贴地时 0，被行为驱动飞起来时跟着身体走。
+var foot_y := 0.0
 var bones_visible := false
 
 # --- 骨架 ---
@@ -209,7 +215,49 @@ func setup(p_genome, start_pos: Vector3, start_ang: float) -> void:
 func tick(delta: float, target: Vector3) -> void:
 	if delta <= 0.0:
 		return
+	foot_y = 0.0
 	_step_motion(delta, target)
+	_pose_and_rebuild(delta)
+
+
+## 由外部行为驱动（主场景里的飞鼠）：位置/朝向/高度/滑翔权重全部由调用方给，
+## 这里只推进骨架和网格，不做自己的转向与前进。
+## parent_pos 是父节点坐标系里的地面位置；ground_height 是这个父节点里「地面」的 y；
+## height 是脊柱离该地面的高度（局部单位，节点缩放会再乘上去）。
+func tick_driven(delta: float, parent_pos: Vector3, heading: float, ground_height: float,
+		height: float, glide_wanted: float, speed_in: float) -> void:
+	if delta <= 0.0:
+		return
+	var k := delta * 60.0
+	var previous_y := y
+	var previous_ang := ang
+	pos = Vector3(parent_pos.x, 0.0, parent_pos.z)
+	base_height = ground_height
+	ang = wrapf(heading, -PI, PI)
+	ang_vel = wrapf(ang - previous_ang, -PI, PI) / delta
+	speed = maxf(speed_in, 0.0)
+	vel = Vector3(cos(ang) * speed, 0.0, sin(ang) * speed)
+	y = maxf(height, WALK_Y * 0.5)
+	gliding = glide_wanted > 0.5
+	g_raw = clampf(lerpf(g_raw, clampf(glide_wanted, 0.0, 1.0), damp(0.2, k)), 0.0, 1.0)
+	gA = smoothstep(0.0, 1.0, g_raw)
+	# 脚踩在身体下方：贴地时就是地面，飞起来/爬墙时跟着身体走，不会拉到地面。
+	foot_y = maxf(0.0, y - WALK_Y)
+	var vy := (y - previous_y) / delta
+	pitch = lerpf(pitch, clampf(atan2(vy, maxf(0.4, speed)), -0.5, 0.6), damp(0.12, k))
+	head = Vector3(pos.x, y, pos.z)
+	bank = lerpf(bank, clampf(ang_vel * 0.28, -0.65, 0.65) * gA, damp(0.1, k))
+	t += delta
+	still = still + delta if (speed < 0.08 and gA < 0.2) else 0.0
+	if still > 1.6 and curl < 0.02:
+		curl_side = -1 if randf() < 0.5 else 1
+	curl = lerpf(curl, 1.0 if still > 1.6 else 0.0, damp(0.025, k))
+	look = lerpf(look, 0.0, damp(0.08, k))
+	fwd = Vector3(cos(ang) * cos(pitch), sin(pitch), sin(ang) * cos(pitch))
+	_pose_and_rebuild(delta)
+
+
+func _pose_and_rebuild(delta: float) -> void:
 	_step_spine()
 	_step_tail(delta)
 	_step_legs(delta)
@@ -384,7 +432,7 @@ func _step_legs(delta: float) -> void:
 		var forward_offset := reach * 0.46 if leg.front else -reach * 0.04
 		leg.rest = leg.root + forward_flat * (forward_offset * tuck) \
 			+ normal_flat * (float(leg.side) * reach * 0.6 * tuck)
-		leg.rest.y = 0.0
+		leg.rest.y = foot_y
 
 		# 空中姿态：前肢朝前上方张开，后肢向后摊平，带一点扑动。
 		var spread := 0.72 if leg.front else 2.55
@@ -406,11 +454,11 @@ func _step_legs(delta: float) -> void:
 			var eased := smoothstep(0.0, 1.0, minf(1.0, leg.st))
 			leg.walk = leg.from_point.lerp(leg.to_point, eased)
 			leg.lift = sin(PI * minf(1.0, leg.st))
-			leg.walk.y = leg.lift * 0.06
+			leg.walk.y = foot_y + leg.lift * 0.06
 			if leg.st >= 1.0:
 				leg.stepping = false
 				leg.lift = 0.0
-				leg.walk.y = 0.0
+				leg.walk.y = foot_y
 		else:
 			var threshold := reach * 0.16 if speed < 0.08 else reach * 0.4
 			var drift := Vector2(leg.walk.x - leg.rest.x, leg.walk.z - leg.rest.z).length()
@@ -499,7 +547,7 @@ func damp(rate: float, k: float) -> float:
 # --- 网格重建 ---------------------------------------------------------------
 
 func _rebuild() -> void:
-	origin = Vector3(pos.x, 0.0, pos.z)
+	origin = Vector3(pos.x, base_height, pos.z)
 	position = origin
 	_rebuild_body()
 	_rebuild_head()
@@ -962,7 +1010,7 @@ func _toon_material(tint_color: Color = Color.WHITE, outline: bool = true,
 	if outline:
 		var hull := ShaderMaterial.new()
 		hull.shader = OUTLINE_SHADER
-		hull.set_shader_parameter("outline_width", OUTLINE_WIDTH)
+		hull.set_shader_parameter("outline_width", outline_width)
 		hull.set_shader_parameter("outline_color", Color(line.r, line.g, line.b, 1.0))
 		material.next_pass = hull
 	return material

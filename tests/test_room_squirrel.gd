@@ -1,7 +1,8 @@
 extends SceneTree
-## 飞鼠行为回归：尺寸、巡游、叼取/放下、火焰恐慌。
+## 飞鼠行为回归：尺寸、巡游、叼取/放下、火焰恐慌，以及视觉是否换成了动态蜜袋鼯模型。
 
 const SQUIRREL_SCRIPT := "res://scripts/room_demo/flying_squirrel.gd"
+const CREATURE_SCRIPT := "res://scripts/creature/glider_creature.gd"
 const MAIN_SCENE := "res://scenes/main.tscn"
 
 var _failures: Array[String] = []
@@ -11,6 +12,7 @@ var _started := false
 
 func _initialize() -> void:
 	_check("飞鼠脚本存在", ResourceLoader.exists(SQUIRREL_SCRIPT))
+	_check("动态模型脚本存在", ResourceLoader.exists(CREATURE_SCRIPT))
 
 
 func _process(_delta: float) -> bool:
@@ -34,11 +36,38 @@ func _run_tests() -> void:
 	_check("飞鼠初始在巡游/滑翔/爬墙状态",
 		String(squirrel.get_state()["state"]) in ["wander", "glide", "climb"],
 		str(squirrel.get_state()))
+
+	# --- 视觉：必须是新的动态模型，不是旧的 primitive 拼装 -------------------
+	var creature = _find_creature(squirrel)
+	_check("飞鼠旁边挂的是动态蜜袋鼯模型", creature != null, str(creature))
+	_check("旧的 primitive 视觉已移除",
+		squirrel.find_child("SquirrelVisual", true, false) == null)
+	if creature != null:
+		var expected_scale: float = float(squirrel_script.SIZE) / float(squirrel_script.NATURAL_LENGTH)
+		_check("模型缩到线索尺寸", is_equal_approx(float(creature.scale.x), expected_scale),
+			"%s vs %s" % [creature.scale.x, expected_scale])
+		_check("模型网格真的建出来了", int(creature.body_vertex_count()) > 1000,
+			str(creature.body_vertex_count()))
+
 	var start: Vector3 = squirrel.global_position
 	for i in 12:
 		squirrel.tick(0.1)
 	_check("飞鼠会移动", squirrel.global_position.distance_to(start) > 0.05,
 		str(squirrel.global_position))
+
+	# --- 视觉跟着行为节点走（水平位置、离地高度） ---------------------------
+	if creature != null:
+		var offset := Vector2(creature.position.x - squirrel.global_position.x,
+			creature.position.z - squirrel.global_position.z).length()
+		_check("模型水平位置跟随行为节点", offset < 0.01, str(offset))
+		_check("模型脚落在房间地面高度",
+			absf(creature.position.y - float(squirrel_script.FLOOR_Y)) < 0.01,
+			"%s vs %s" % [creature.position.y, squirrel_script.FLOOR_Y])
+		var scale_value: float = maxf(float(creature.scale.x), 0.0001)
+		var expected_height: float = (squirrel.global_position.y - float(squirrel_script.FLOOR_Y)) \
+			/ scale_value + float(load(CREATURE_SCRIPT).WALK_Y)
+		_check("模型高度跟随行为节点", absf(float(creature.y) - expected_height) < 0.08,
+			"%s vs %s" % [creature.y, expected_height])
 
 	var item := Node3D.new()
 	item.name = "CarryTest"
@@ -62,13 +91,36 @@ func _run_tests() -> void:
 	squirrel.tick(0.2)
 	_check("靠近火焰会恐慌", squirrel.is_panicking())
 	_check("恐慌时远离火焰", squirrel.global_position.x < 0.0, str(squirrel.global_position))
+	if creature != null:
+		for i in 4:
+			squirrel.tick(0.1)
+		_check("恐慌滑翔时翼膜展开", float(creature.gA) > 0.3, str(creature.gA))
 
-	var demo = (load(MAIN_SCENE) as PackedScene).instantiate()
-	root.add_child(demo)
-	_check("场景中有 2 只飞鼠", demo.squirrels.size() == 2, str(demo.squirrels.size()))
-	demo.queue_free()
+	# 主场景检查用 get() 而不是直接读属性：脚本解析失败时也要报 FAIL，而不是把整套测试带崩。
+	var main_packed := load(MAIN_SCENE) as PackedScene
+	var demo = main_packed.instantiate() if main_packed != null else null
+	_check("主场景能实例化", demo != null)
+	if demo != null:
+		root.add_child(demo)
+		var main_squirrels = demo.get("squirrels")
+		_check("场景中有 2 只飞鼠",
+			main_squirrels is Array and (main_squirrels as Array).size() == 2,
+			str(main_squirrels))
+		demo.queue_free()
 	squirrel.queue_free()
 	item.queue_free()
+
+
+## 动态模型挂在飞鼠的父节点下（视觉自己写父坐标系里的位置，逻辑留在飞鼠节点上）。
+func _find_creature(squirrel: Node) -> Node:
+	var host := squirrel.get_parent()
+	if host == null:
+		return null
+	var creature_script = load(CREATURE_SCRIPT)
+	for node in host.find_children("*", "Node3D", true, false):
+		if node.get_script() == creature_script:
+			return node
+	return null
 
 
 func _check(label: String, condition: bool, detail: String = "") -> void:

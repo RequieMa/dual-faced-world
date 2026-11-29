@@ -1,15 +1,28 @@
 extends Node3D
-## 场景里的两只飞鼠：程序化低多边形小动物，尺寸与线索/钥匙 primitive 一致。
+## 场景里的两只飞鼠：行为逻辑在本节点上，视觉换成 scripts/creature 的动态蜜袋鼯模型。
 ##
-## 行为：
+## 行为（保持原样）：
 ## - 在地面/空中/墙面之间随机巡游，滑翔时展开翼膜；
 ## - 碰到可叼走的道具会叼起来，飞一段后换位置放下；
 ## - 预留火焰敏感接口：有火源进入警戒半径时立即转向、加速并逃离。
+##
+## 视觉：参考 3d(1).html 复刻的 GliderCreature（每帧按骨架重扫网格）。
+## 本节点只负责把位置/朝向/高度/滑翔权重喂给它（tick_driven），
+## 尺寸按 NATURAL_LENGTH 缩到 SIZE，和线索/钥匙 primitive 一致。
 
 signal item_picked(item: Node3D)
 signal item_dropped(item: Node3D, position: Vector3)
 
+const CREATURE_SCRIPT := preload("res://scripts/creature/glider_creature.gd")
+const GENOME_SCRIPT := preload("res://scripts/creature/glider_genome.gd")
+
 const SIZE := 0.34
+## 复刻模型的自然长度（头到尾巴尖），用来算缩放。
+const NATURAL_LENGTH := 2.1
+## 缩到 0.34m 之后描边只有 1mm，按 1/scale 放大回约 2.5mm 世界尺寸。
+const OUTLINE_WORLD := 0.0025
+## 观察室是深色 + glow 的场景，接近白/灰的配色会糊成一团光晕，只用暖色系。
+const WARM_PALETTES := ["奶茶", "肉桂", "焦糖"]
 const WANDER_SPEED := 0.38
 const GLIDE_SPEED := 1.15
 const CLIMB_SPEED := 0.55
@@ -40,11 +53,9 @@ var _carried: Node3D = null
 var _carry_time := 0.0
 var _panic := false
 var _panic_near := false
-var _visual: Node3D = null
-var _membrane_l: MeshInstance3D = null
-var _membrane_r: MeshInstance3D = null
-var _tail: Node3D = null
-var _time := 0.0
+var _creature = null
+var _creature_scale := 1.0
+var _heading := 0.0
 
 
 func setup(bounds_min: Vector3, bounds_max: Vector3, seed_value: int,
@@ -57,14 +68,13 @@ func setup(bounds_min: Vector3, bounds_max: Vector3, seed_value: int,
 		_rng.randf_range(room_min.x + 0.4, room_max.x - 0.4),
 		FLOOR_Y,
 		_rng.randf_range(room_min.z + 0.4, room_max.z - 0.4))
-	_build_visual()
+	_build_creature()
 	_pick_target()
 
 
 func tick(delta: float) -> void:
 	if delta <= 0.0:
 		return
-	_time += delta
 	_state_time -= delta
 	_update_fire_panic()
 	_update_carry(delta)
@@ -94,14 +104,13 @@ func tick(delta: float) -> void:
 	var flat := Vector3(target.x, global_position.y, target.z)
 	if flat.distance_to(global_position) > 0.03:
 		look_at(flat, Vector3.UP)
-	if _state == "glide" and not _panic:
-		rotation.x = lerpf(rotation.x, -0.18, clampf(delta * 4.0, 0.0, 1.0))
-	else:
-		rotation.x = lerpf(rotation.x, 0.0, clampf(delta * 5.0, 0.0, 1.0))
+		_heading = atan2(target.z - global_position.z, target.x - global_position.x)
 
 	if global_position.distance_to(_target) < 0.12:
 		_state_time = 0.0
-	_update_visual(delta)
+	# 步态/转向用的速度：本成员原本只在初始化时赋值，这里跟上真实移动速度。
+	_speed = move_speed
+	_update_creature(delta)
 	_try_pickup()
 
 
@@ -128,145 +137,54 @@ func get_state() -> Dictionary:
 	}
 
 
-# --- 视觉 ---------------------------------------------------------------------
-
-func _build_visual() -> void:
-	_visual = Node3D.new()
-	_visual.name = "SquirrelVisual"
-	# 本地模型最大尺寸约 .5m；缩到钥匙/线索 primitive 的 .34m。
-	_visual.scale = Vector3.ONE * (SIZE / 0.5)
-	add_child(_visual)
-
-	var body := _mesh_instance("Body", _capsule(0.062, 0.28), FUR,
-		Vector3(0, 0.065, 0), Vector3(90, 0, 0))
-	body.scale = Vector3(1.0, 1.0, 1.18)
-	_visual.add_child(body)
-
-	var head := _mesh_instance("Head", _sphere(0.072), FUR,
-		Vector3(0, 0.085, -0.145), Vector3.ZERO)
-	head.scale = Vector3(1.0, 0.88, 1.08)
-	_visual.add_child(head)
-	var muzzle := _mesh_instance("Muzzle", _sphere(0.040), SHADE.lerp(FUR, 0.55),
-		Vector3(0, 0.060, -0.200), Vector3.ZERO)
-	muzzle.scale = Vector3(1.0, 0.72, 1.15)
-	_visual.add_child(muzzle)
-	var nose := _mesh_instance("Nose", _sphere(0.018), PINK,
-		Vector3(0, 0.065, -0.235), Vector3.ZERO)
-	_visual.add_child(nose)
-
-	for side in [-1, 1]:
-		var ear := _mesh_instance("Ear", _sphere(0.030), SHADE,
-			Vector3(side * 0.040, 0.155, -0.135), Vector3.ZERO)
-		ear.scale = Vector3(0.65, 1.45, 0.55)
-		_visual.add_child(ear)
-		var ear_inner := _mesh_instance("EarInner", _sphere(0.018), PINK,
-			Vector3(side * 0.040, 0.158, -0.155), Vector3.ZERO)
-		ear_inner.scale = Vector3(0.60, 1.15, 0.35)
-		_visual.add_child(ear_inner)
-		var eye := _mesh_instance("Eye", _sphere(0.014), LINE,
-			Vector3(side * 0.038, 0.095, -0.205), Vector3.ZERO)
-		_visual.add_child(eye)
-		var shine := _mesh_instance("EyeShine", _sphere(0.0045), Color(1, 1, 1),
-			Vector3(side * 0.041, 0.099, -0.218), Vector3.ZERO)
-		_visual.add_child(shine)
-		# 前后肢，增加参考图里的四肢轮廓。
-		var foreleg := _mesh_instance("Foreleg", _capsule(0.014, 0.09), SHADE,
-			Vector3(side * 0.050, 0.040, -0.060), Vector3(0, 0, side * 24))
-		_visual.add_child(foreleg)
-		var hindleg := _mesh_instance("Hindleg", _capsule(0.018, 0.11), SHADE,
-			Vector3(side * 0.055, 0.045, 0.070), Vector3(0, 0, side * 28))
-		_visual.add_child(hindleg)
-
-	_tail = Node3D.new()
-	_tail.name = "Tail"
-	_tail.position = Vector3(0, 0.075, 0.135)
-	_visual.add_child(_tail)
-	# 向上卷起的分段尾巴，尾端逐渐变宽再收尖。
-	for index in 6:
-		var t := float(index) / 5.0
-		var tuft := _mesh_instance("TailTuft", _sphere(0.040 + sin(t * PI) * 0.020), SHADE.lerp(PINK, t * 0.35),
-			Vector3(0, 0.02 + t * 0.22, 0.02 + t * 0.08), Vector3.ZERO)
-		tuft.scale = Vector3(1.0, 0.95, 1.25)
-		_tail.add_child(tuft)
-
-	for side in [-1, 1]:
-		var membrane := MeshInstance3D.new()
-		membrane.name = "Membrane"
-		# 三角形翼膜：肩 → 翼尖 → 胯，比矩形 PlaneMesh 更接近参考。
-		var mesh := ArrayMesh.new()
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
-			Vector3(0.0, 0.075, -0.08),
-			Vector3(side * 0.22, 0.055, -0.02),
-			Vector3(0.0, 0.055, 0.13),
-		])
-		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		membrane.mesh = mesh
-		var material := _material(SHADE.lerp(FUR, 0.25), true)
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color.a = 0.82
-		membrane.material_override = material
-		_visual.add_child(membrane)
-		if side < 0:
-			_membrane_l = membrane
-		else:
-			_membrane_r = membrane
+# --- 视觉：动态蜜袋鼯模型 -----------------------------------------------------
 
 
-func _update_visual(delta: float) -> void:
-	if _visual == null:
+func _build_creature() -> void:
+	_creature_scale = SIZE / NATURAL_LENGTH
+	_heading = 0.0
+	_creature = CREATURE_SCRIPT.new()
+	_creature.name = "SquirrelCreature"
+	_creature.scale = Vector3.ONE * _creature_scale
+	_creature.base_height = FLOOR_Y
+	_creature.outline_width = OUTLINE_WORLD / _creature_scale
+	# 视觉与逻辑同处一个父节点：creature 自己写父坐标系里的位置，
+	# 逻辑仍然留在本节点上（room_demo 与测试读的是 global_position）。
+	var host := get_parent()
+	if host == null:
+		host = self
+	host.add_child(_creature)
+	var genome_seed := int(_rng.seed) % 99991 + 1
+	var genome = GENOME_SCRIPT.new(genome_seed)
+	var guard := 0
+	while not WARM_PALETTES.has(String(genome.palette_name)) and guard < 64:
+		guard += 1
+		genome_seed += 1
+		genome = GENOME_SCRIPT.new(genome_seed)
+	_creature.setup(genome, Vector3(global_position.x, 0.0, global_position.z), _heading)
+	_creature.base_height = FLOOR_Y
+
+
+func _update_creature(delta: float) -> void:
+	if _creature == null or not is_instance_valid(_creature):
 		return
-	var gliding := _state == "glide" or _panic
-	var spread := 1.0 if gliding else 0.12
-	for membrane in [_membrane_l, _membrane_r]:
-		if membrane == null:
-			continue
-		membrane.visible = true
-		membrane.scale.x = lerpf(membrane.scale.x, spread, clampf(delta * 8.0, 0.0, 1.0))
-		membrane.scale.z = 1.0
-	if _tail != null:
-		_tail.rotation.y = sin(_time * 2.4) * 0.28
-		_tail.rotation.x = sin(_time * 1.7) * 0.12
-	_visual.position.y = 0.03 + sin(_time * (6.0 if gliding else 3.0)) * (0.012 if gliding else 0.006)
+	var host: Node = _creature.get_parent()
+	var local_position: Vector3 = global_position
+	# 父节点是 Node3D（房间的 World）才需要换空间；测试里挂在 Window 下就直接用世界坐标。
+	if host is Node3D:
+		local_position = (host as Node3D).to_local(global_position)
+	var gliding_now := _state == "glide" or _panic
+	var height_above_floor := maxf(0.0, global_position.y - FLOOR_Y)
+	var inverse_scale := 1.0 / maxf(_creature_scale, 0.0001)
+	_creature.tick_driven(delta, local_position, _heading, FLOOR_Y,
+		height_above_floor * inverse_scale + CREATURE_SCRIPT.WALK_Y,
+		1.0 if gliding_now else 0.0, _speed * inverse_scale)
 
 
-func _material(color: Color, unshaded: bool = false) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.82
-	# 0.34m 的小目标在暗色观察室里必须保持可辨认，统一用 unshaded 卡通色块。
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if unshaded:
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return material
-
-
-func _mesh_instance(node_name: String, mesh: PrimitiveMesh, color: Color,
-		pos: Vector3, rot_degrees: Vector3) -> MeshInstance3D:
-	var instance := MeshInstance3D.new()
-	instance.name = node_name
-	instance.mesh = mesh
-	instance.position = pos
-	instance.rotation_degrees = rot_degrees
-	instance.material_override = _material(color)
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return instance
-
-
-func _capsule(radius: float, height: float) -> CapsuleMesh:
-	var mesh := CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = height
-	return mesh
-
-
-func _sphere(radius: float) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	return mesh
+func _exit_tree() -> void:
+	if _creature != null and is_instance_valid(_creature):
+		_creature.queue_free()
+		_creature = null
 
 
 # --- 巡游/叼取/火焰 -----------------------------------------------------------
@@ -331,7 +249,9 @@ func _update_carry(delta: float) -> void:
 		# NPC 可能已经把线索收走；不要让它被飞鼠重新“复活”。
 		_carried = null
 		return
-	item.global_position = global_position + Vector3(0, 0.12, -0.08)
+	# 叼在嘴边：模型朝 +X（_heading），所以用朝向往外推一点。
+	var mouth := Vector3(cos(_heading), 0.0, sin(_heading)) * 0.1
+	item.global_position = global_position + mouth + Vector3(0, 0.06, 0)
 	if _carry_time <= 0.0:
 		var drop_position := Vector3(
 			_rng.randf_range(room_min.x + 0.5, room_max.x - 0.5),
