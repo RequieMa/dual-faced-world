@@ -3,7 +3,7 @@ extends SceneTree
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const FACELESS_SCRIPT := "res://scripts/room_demo/faceless_patrol.gd"
-const FIRE_SOURCE := Vector3(-8.5, 0.0, -20.0)
+const FIRE_SOURCE := Vector3(-11.0, 0.0, -22.0)
 
 var _failures: Array[String] = []
 var _checks := 0
@@ -33,7 +33,7 @@ func _initialize() -> void:
 	var p9: Vector3 = demo._clues[0]["position"]
 	_check("不同 seed 会随机到不同起点", p7.distance_to(p9) > 0.01, str([p7, p9]))
 	_check("随机后的线索仍在舞台安全区",
-		p9.x >= -14.5 and p9.x <= -2.5 and p9.z >= -26.5 and p9.z <= -13.5, str(p9))
+		p9.x >= -19.5 and p9.x <= -2.5 and p9.z >= -29.5 and p9.z <= -13.5, str(p9))
 
 	# 三层搜索圈。
 	var patrol = load(FACELESS_SCRIPT).new()

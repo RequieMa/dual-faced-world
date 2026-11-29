@@ -54,10 +54,10 @@ const LASER_BEAM_LIFETIME := 0.45
 ## C1 舞台全景、C2 舞台/后台门口、C3 后台主视角、C4 侧门。
 ## 机位仍贴墙装在接近天花板的位置，俯视房间。
 const CAMERA_DEFS: Array[Dictionary] = [
-	{"id": "C1", "view": "舞台全景", "pos": Vector3(-3.4, 3.25, -14.6), "look": Vector3(-8.5, 0.80, -21.0), "room": "A"},
-	{"id": "C2", "view": "舞台横移", "pos": Vector3(-2.5, 3.15, -18.2), "look": Vector3(-11.5, 0.80, -18.2), "room": "A"},
-	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 2.82, -14.8), "look": Vector3(4.8, 0.80, -18.6), "room": "B"},
-	{"id": "C4", "view": "侧门", "pos": Vector3(5.75, 2.82, -13.15), "look": Vector3(5.75, 0.80, -10.0), "room": "B"},
+	{"id": "C1", "view": "舞台全景", "pos": Vector3(-2.4, 5.7, -14.6), "look": Vector3(-12.0, 0.80, -24.0), "room": "A"},
+	{"id": "C2", "view": "舞台横移", "pos": Vector3(-2.1, 5.5, -21.0), "look": Vector3(-15.0, 0.80, -22.0), "room": "A"},
+	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 3.4, -15.2), "look": Vector3(7.0, 0.80, -21.0), "room": "B"},
+	{"id": "C4", "view": "侧门", "pos": Vector3(7.0, 3.3, -13.0), "look": Vector3(7.0, 0.80, -10.2), "room": "B"},
 ]
 
 const CLUE_DEFS: Array[Dictionary] = [
@@ -69,8 +69,8 @@ const STAGE_CLUE_MIN := Vector3(-13.6, 0.38, -26.0)
 const STAGE_CLUE_MAX := Vector3(-3.0, 0.38, -14.2)
 const BACKSTAGE_CLUE_MIN := Vector3(1.2, 0.38, -21.0)
 const BACKSTAGE_CLUE_MAX := Vector3(8.8, 0.38, -15.2)
-const CLUE_FIRE_CLEARANCE := 4.6
-const FIRE_SOURCE_POS := Vector3(-8.5, 0.0, -20.0)
+const CLUE_FIRE_CLEARANCE := 3.0
+const FIRE_SOURCE_POS := Vector3(-11.0, 0.0, -22.0)
 
 var player: CharacterBody3D = null
 var npcs: Array[Node] = []
@@ -819,17 +819,17 @@ func _build_observation_rooms() -> void:
 
 	# 舞台：x[-10,-2], z[-22,-14]
 	# 舞台扩大到 13×14m、净高 4.6m，给 C1/C2 更大的空间体积。
-	_add_box(_world, "RoomAFloor", Vector3(13, 0.12, 14), Vector3(-8.5, -0.06, -20), floor)
-	_add_box(_world, "RoomACeiling", Vector3(13, 0.12, 14), Vector3(-8.5, 4.6, -20), ceiling)
-	_add_box(_world, "RoomABack", Vector3(13, 4.6, 0.16), Vector3(-8.5, 2.3, -27), wall)
+	_add_box(_world, "RoomAFloor", Vector3(18, 0.12, 17), Vector3(-11, -0.06, -21.5), floor)
+	_add_box(_world, "RoomACeiling", Vector3(18, 0.12, 17), Vector3(-11, 6.46, -21.5), ceiling)
+	_add_box(_world, "RoomABack", Vector3(18, 6.4, 0.16), Vector3(-11, 3.2, -30), wall)
 	# 舞台前墙也留出控制室检修通道的开口。
-	_add_box(_world, "RoomAFrontL", Vector3(8, 4.6, 0.16), Vector3(-11, 2.3, -13), wall)
-	_add_box(_world, "RoomAFrontR", Vector3(3.5, 4.6, 0.16), Vector3(-3.75, 2.3, -13), wall)
-	_add_box(_world, "RoomAFrontLintel", Vector3(1.5, 1.6, 0.16), Vector3(-6.25, 3.8, -13), wall)
-	_add_box(_world, "RoomASide", Vector3(0.16, 4.6, 14), Vector3(-15, 2.3, -20), wall)
+	_add_box(_world, "RoomAFrontL", Vector3(13, 6.4, 0.16), Vector3(-13.5, 3.2, -13), wall)
+	_add_box(_world, "RoomAFrontR", Vector3(3.5, 6.4, 0.16), Vector3(-3.75, 3.2, -13), wall)
+	_add_box(_world, "RoomAFrontLintel", Vector3(1.5, 4.1, 0.16), Vector3(-6.25, 4.35, -13), wall)
+	_add_box(_world, "RoomASide", Vector3(0.16, 6.4, 17), Vector3(-20, 3.2, -21.5), wall)
 	# 舞台右墙开门洞 z[-19,-17]，接后台
-	_add_box(_world, "StageRightBack", Vector3(0.16, 4.6, 8), Vector3(-2, 2.3, -23), wall)
-	_add_box(_world, "StageRightFront", Vector3(0.16, 4.6, 4), Vector3(-2, 2.3, -15), wall)
+	_add_box(_world, "StageRightBack", Vector3(0.16, 6.4, 11), Vector3(-2, 3.2, -24.5), wall)
+	_add_box(_world, "StageRightFront", Vector3(0.16, 6.4, 4), Vector3(-2, 3.2, -15), wall)
 
 	# 后台：x[-0.5,9.5], z[-22,-14]
 	_add_box(_world, "RoomBFloor", Vector3(10, 0.12, 8), Vector3(4.5, -0.06, -18), floor)
@@ -883,18 +883,37 @@ func _build_observation_rooms() -> void:
 		Color(0.55, 0.9, 1.0))
 
 	# 舞台：地台、幕布、大熊/起火点提示。
-	_add_box(_world, "StagePlatform", Vector3(10.0, 0.18, 7.0), Vector3(-8.5, 0.09, -20.0),
+	_add_box(_world, "StagePlatform", Vector3(14.0, 0.18, 10.0), Vector3(-11.0, 0.09, -22.0),
 		Color(0.22, 0.13, 0.13), false)
-	_add_box(_world, "StageCurtain", Vector3(13.4, 3.8, 0.12), Vector3(-8.5, 1.9, -26.82),
+	_add_box(_world, "StageCurtain", Vector3(18.0, 5.2, 0.12), Vector3(-11.0, 2.6, -29.82),
 		Color(0.32, 0.08, 0.08), false)
-	_add_box(_world, "StageCurtainTop", Vector3(13.5, 0.25, 0.3), Vector3(-8.5, 3.85, -26.75),
+	_add_box(_world, "StageCurtainTop", Vector3(18.0, 0.25, 0.3), Vector3(-11.0, 5.35, -29.75),
 		Color(0.24, 0.06, 0.06), false)
+	_add_box(_world, "StageTruss", Vector3(18.0, 0.16, 0.16), Vector3(-11.0, 5.9, -16.5),
+		Color(0.18, 0.18, 0.2), false)
+	_add_box(_world, "StageTrussBack", Vector3(18.0, 0.16, 0.16), Vector3(-11.0, 5.9, -25.5),
+		Color(0.18, 0.18, 0.2), false)
+	_add_box(_world, "StageWingBackL", Vector3(0.12, 5.2, 3.0), Vector3(-19.7, 2.6, -24.5),
+		Color(0.24, 0.05, 0.05), false)
+	_add_box(_world, "StageWingBackR", Vector3(0.12, 5.2, 3.0), Vector3(-2.3, 2.6, -24.5),
+		Color(0.24, 0.05, 0.05), false)
+	for index in 3:
+		var stage_light := SpotLight3D.new()
+		stage_light.name = "StageSpot" + str(index)
+		stage_light.position = Vector3(-16.0 + index * 5.0, 5.6, -18.0)
+		stage_light.rotation_degrees = Vector3(-72.0, 0.0, 0.0)
+		stage_light.light_color = Color(1.0, 0.78, 0.58)
+		stage_light.light_energy = 2.4
+		stage_light.spot_range = 14.0
+		stage_light.spot_angle = 42.0
+		stage_light.shadow_enabled = false
+		_world.add_child(stage_light)
 	var bear := MeshInstance3D.new()
 	var bear_mesh := CapsuleMesh.new()
 	bear_mesh.radius = 0.55
 	bear_mesh.height = 1.4
 	bear.mesh = bear_mesh
-	bear.position = Vector3(-8.0, 0.7, -22.5)
+	bear.position = Vector3(-11.0, 0.7, -26.0)
 	var bear_mat := StandardMaterial3D.new()
 	bear_mat.albedo_color = Color(0.45, 0.27, 0.16)
 	bear_mat.roughness = 0.9
@@ -916,9 +935,9 @@ func _build_observation_rooms() -> void:
 
 	for room in ["A", "B"]:
 		var is_stage: bool = room == "A"
-		var center_x := -8.5 if is_stage else 4.5
+		var center_x := -11.0 if is_stage else 4.5
 		var side := -1.0 if is_stage else 1.0
-		_add_box(_world, "Rug" + room, Vector3(9.0 if is_stage else 7.0, 0.02, 8.0),
+		_add_box(_world, "Rug" + room, Vector3(13.0 if is_stage else 7.0, 0.02, 11.0),
 			Vector3(center_x, 0.01, -20.0), Color(0.18, 0.17, 0.22), false)
 		_add_box(_world, "Shelf" + room, Vector3(0.6, 2.2, 4.0),
 			Vector3(center_x + side * (5.6 if is_stage else 4.4), 1.1, -18.0),
@@ -998,9 +1017,9 @@ func _roll_clue_positions(seed_value: int = -1) -> Array[Vector3]:
 		rng.randomize()
 	# 随机点必须落在开阔可通行的锚点附近，避免生成在道具/墙里导致 NPC 看不见。
 	var stage_anchors := [
-		Vector3(-12.0, 0.38, -18.0), Vector3(-5.0, 0.38, -18.0),
-		Vector3(-12.0, 0.38, -23.0), Vector3(-5.0, 0.38, -23.0),
-		Vector3(-12.0, 0.38, -15.0), Vector3(-5.0, 0.38, -15.0),
+		Vector3(-16.0, 0.38, -18.0), Vector3(-5.0, 0.38, -18.0),
+		Vector3(-16.0, 0.38, -26.0), Vector3(-5.0, 0.38, -26.0),
+		Vector3(-16.0, 0.38, -22.0), Vector3(-5.0, 0.38, -22.0),
 	]
 	var backstage_anchors := [
 		Vector3(2.0, 0.38, -19.5), Vector3(7.8, 0.38, -19.2),
@@ -1096,8 +1115,8 @@ func _build_squirrels() -> void:
 		if clue_node is Node3D:
 			carryables.append(clue_node)
 	var defs := [
-		{"name": "SquirrelStage", "min": Vector3(-14.2, 0, -26.2),
-			"max": Vector3(-2.8, 3.9, -13.8), "seed": 11},
+		{"name": "SquirrelStage", "min": Vector3(-19.0, 0, -29.0),
+			"max": Vector3(-3.0, 5.2, -14.2), "seed": 11},
 		{"name": "SquirrelBackstage", "min": Vector3(-0.2, 0, -21.2),
 			"max": Vector3(9.2, 2.7, -14.4), "seed": 23},
 	]
@@ -1359,9 +1378,9 @@ func _build_player() -> void:
 func _build_npcs() -> void:
 	# 每个 NPC 只在自己房间的“安全内圈”里巡逻，避免穿过门洞后贴着墙走或面壁。
 	var stage_waypoints := [
-		Vector3(-12.8, 0, -24.8), Vector3(-3.2, 0, -24.5),
-		Vector3(-12.6, 0, -14.8), Vector3(-3.2, 0, -14.8),
-		Vector3(-8.0, 0, -19.5),
+		Vector3(-17.0, 0, -27.0), Vector3(-4.0, 0, -27.0),
+		Vector3(-17.0, 0, -15.0), Vector3(-4.0, 0, -15.0),
+		Vector3(-11.0, 0, -21.5),
 	]
 	var backstage_waypoints := [
 		Vector3(1.2, 0, -20.0), Vector3(8.2, 0, -20.0),
@@ -1372,9 +1391,9 @@ func _build_npcs() -> void:
 	reckless.name = "NpcReckless"
 	reckless.configure("reckless", "reckless", Vector3(-7.0, 0, -18.5), stage_waypoints)
 	_world.add_child(reckless)
-	reckless.set_navigation_bounds(Vector3(-15, 0, -27), Vector3(-2, 0, -13))
+	reckless.set_navigation_bounds(Vector3(-19, 0, -29), Vector3(-3, 0, -14))
 	# 固定跑向舞台右侧门洞附近，避免在火里左右换目标打转。
-	reckless.set_fire_escape_target(Vector3(-2.4, 0, -18.0))
+	reckless.set_fire_escape_target(Vector3(-2.8, 0, -17.5))
 	reckless.clue_collected.connect(_on_clue_collected)
 	var chicken := AVATAR_LOADER.load_avatar(CHICKEN_GLB, 1.72, 180.0)
 	if chicken != null:
@@ -1397,8 +1416,8 @@ func _build_faceless_patrol() -> void:
 	faceless_patrol.name = "FacelessPatrol"
 	_world.add_child(faceless_patrol)
 	var patrol_points := [
-		Vector3(8.0, 0, -4.0), Vector3(8.0, 0, -10.0),
-		Vector3(4.0, 0, -15.0), Vector3(0.0, 0, -13.0),
+		Vector3(8.0, 0, -4.0), Vector3(8.0, 0, -12.0),
+		Vector3(2.0, 0, -16.0), Vector3(-1.0, 0, -13.0),
 		Vector3(0.0, 0, -5.0),
 	]
 	faceless_patrol.setup(patrol_points, player)

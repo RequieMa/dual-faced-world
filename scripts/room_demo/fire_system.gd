@@ -10,13 +10,13 @@ signal camera_threat_changed(camera_id: String, threatened: bool)
 
 const FLAME_SHADER := preload("res://shaders/fire_flames.gdshader")
 const GRID := Vector3i(24, 28, 24)
-const BOX_MIN := Vector3(-15.0, 0.0, -27.0)
+const BOX_MIN := Vector3(-20.0, 0.0, -30.0)
 # 火场扩大后，机位抬高到 4m 左右；体积顶面仍低于机位，保证能看到火焰顶面。
-const BOX_MAX := Vector3(-2.0, 2.6, -13.0)
-const SOURCE := Vector3(-8.5, 0.18, -20.0)
+const BOX_MAX := Vector3(-2.0, 6.0, -13.0)
+const SOURCE := Vector3(-11.0, 0.18, -22.0)
 const SIM_HZ := 8.0
-const FIRE_START_RADIUS := 1.0
-const FIRE_MAX_RADIUS := 8.0
+const FIRE_START_RADIUS := 1.8
+const FIRE_MAX_RADIUS := 12.0
 const FIRE_GROWTH_PER_SEC := 0.10
 const CAMERA_BURN_TIME := 20.0
 
