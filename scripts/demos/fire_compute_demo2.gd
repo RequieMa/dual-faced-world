@@ -2,8 +2,8 @@
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
-const SIZE := 64
-const GROUPS := Vector3i(8, 8, 16)
+const SIZE := 96
+const GROUPS := Vector3i(12, 12, 24)
 const SIM_SHADER := "res://shaders/fire_sim.glsl"
 const DIV_SHADER := "res://shaders/fire_div.glsl"
 const PRESSURE_SHADER := "res://shaders/fire_pressure.glsl"
@@ -122,8 +122,9 @@ func _build_scene() -> void:
 		add_child(coal)
 
 	var sparks := GPUParticles3D.new()
-	sparks.amount = 48
-	sparks.lifetime = 1.6
+	sparks.amount = 1
+	sparks.lifetime = 1.2
+	sparks.visible = false
 	sparks.position = Vector3(0, 0.18, 0)
 	var spark_process := ParticleProcessMaterial.new()
 	spark_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
@@ -137,7 +138,7 @@ func _build_scene() -> void:
 	spark_process.scale_max = 1.4
 	sparks.process_material = spark_process
 	var spark_mesh := QuadMesh.new()
-	spark_mesh.size = Vector2(0.028, 0.028)
+	spark_mesh.size = Vector2(0.014, 0.014)
 	var spark_mat := StandardMaterial3D.new()
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -162,7 +163,7 @@ func _build_scene() -> void:
 	_material.shader = VOLUME_SHADER
 	var volume := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(1.9, 2.25, 1.9)
+	box.size = Vector3(2.5, 2.25, 2.5)
 	volume.mesh = box
 	volume.position = Vector3(0, 1.125, 0)
 	volume.material_override = _material
@@ -234,6 +235,7 @@ func _init_compute() -> void:
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[0])
 	_material.set_shader_parameter("blackbody_lut", _make_blackbody_lut())
 	_material.set_shader_parameter("intensity", 1.0)
+	_material.set_shader_parameter("state_size", Vector3(SIZE, SIZE, SIZE))
 	_ready_compute = true
 
 
@@ -425,8 +427,14 @@ func _process(delta: float) -> void:
 	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
 	_material.set_shader_parameter("fire_s2", _s2_wrappers[_s2_current])
 	if _label != null:
-		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
+		_label.text = "GPU compute fire v2 | 96^3 | velocity + pressure | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
+
+
+
+
+
 
 
