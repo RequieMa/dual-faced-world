@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -70,9 +70,8 @@ func _build_scene() -> void:
 	floor.material_override = mat
 	add_child(floor)
 
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.035, 0.020, 0.012)
-	wood_mat.roughness = 1.0
+	var wood_mat := ShaderMaterial.new()
+	wood_mat.shader = preload("res://shaders/fire_wood.gdshader")
 	for index in 4:
 		var log := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
@@ -91,9 +90,8 @@ func _build_scene() -> void:
 		sphere.radius = 0.20 + 0.035 * sin(index * 2.1)
 		sphere.height = sphere.radius * 1.35
 		stone.mesh = sphere
-		var stone_mat := StandardMaterial3D.new()
-		stone_mat.albedo_color = Color(0.11, 0.10, 0.095)
-		stone_mat.roughness = 1.0
+		var stone_mat := ShaderMaterial.new()
+		stone_mat.shader = preload("res://shaders/fire_rock.gdshader")
 		stone.material_override = stone_mat
 		stone.position = Vector3(cos(angle) * 1.25, 0.16, sin(angle) * 1.25)
 		add_child(stone)
