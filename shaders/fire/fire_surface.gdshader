@@ -15,6 +15,10 @@ uniform float time = 0.0;
 uniform float fire_k = 1.0;
 uniform float emit_k = 1.0;
 uniform float ambient = 0.02;
+uniform sampler3D shadow_tex : filter_linear, repeat_disable;
+uniform vec3 shadow_min = vec3(-0.6, 0.0, -0.6);
+uniform vec3 shadow_size = vec3(1.2, 1.8, 1.2);
+uniform float shadow_k = 2.0;
 uniform vec4 bed_params = vec4(0.0, 0.05, 0.33, 0.0);   // x: unused, y: bed top, z: bed radius
 
 varying vec3 world_pos;
@@ -58,6 +62,19 @@ float fbm3(vec3 p) {
 	return v;
 }
 
+float fire_occlusion(vec3 p, vec3 l, float dist) {
+	float occ = 0.0;
+	for (int k = 1; k <= 4; k++) {
+		vec3 q = p + l * (dist * float(k) / 5.0);
+		vec3 g = (q - shadow_min) / shadow_size;
+		if (any(lessThan(g, vec3(0.0))) || any(greaterThan(g, vec3(1.0)))) {
+			continue;
+		}
+		occ += max(texture(shadow_tex, g).z, 0.0);
+	}
+	return exp(-occ * shadow_k);
+}
+
 vec3 fire_irradiance(vec3 p, vec3 n) {
 	vec3 sum = vec3(0.0);
 	for (int i = 0; i < 8; i++) {
@@ -69,7 +86,7 @@ vec3 fire_irradiance(vec3 p, vec3 n) {
 		float d2 = dot(toL, toL) + fire_light_col[i].w * 0.6 + 0.006;
 		vec3 l = toL * inversesqrt(d2);
 		float ndl = max(dot(n, l), 0.0);
-		sum += fire_light_col[i].rgb * ndl / d2;
+		sum += fire_light_col[i].rgb * ndl / d2 * fire_occlusion(p, l, sqrt(d2));
 	}
 	return sum;
 }

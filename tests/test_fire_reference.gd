@@ -135,6 +135,7 @@ func _check_shader_contract() -> void:
 	_check("体积渲染含热浪折射", vol.contains("haze") and vol.contains("bg_uv"))
 	_check("场景材质含地面反弹光", surf.contains("bounce"))
 	_check("场景材质含接触 AO 近似", surf.contains("contact AO"))
+	_check("场景材质含碳烟软阴影", surf.contains("fire_occlusion"))
 	var demo := FileAccess.get_file_as_string("res://scripts/demos/fire_reference_demo.gd")
 	_check("石圈使用噪声位移的自建网格", demo.contains("_rock_mesh"))
 

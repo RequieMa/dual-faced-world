@@ -364,6 +364,9 @@ func _attach_simulation() -> void:
 		proc.set_shader_parameter("stokes", 0.4)
 	for mat in _surface_materials:
 		mat.set_shader_parameter("blackbody_lut", sim.blackbody_texture())
+		mat.set_shader_parameter("shadow_tex", sim.sharp_state_texture())
+		mat.set_shader_parameter("shadow_min", sim.origin)
+		mat.set_shader_parameter("shadow_size", Vector3(sim.res) * sim.dx)
 	_slice.material_override.set_shader_parameter("state_tex", sim.state_texture())
 	_slice.visible = _capture_debug
 	_volume.visible = not _capture_debug
