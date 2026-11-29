@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -134,6 +134,32 @@ func _build_scene() -> void:
 		coal.position = Vector3(cos(coal_angle) * (0.12 + 0.05 * (index % 4)),
 			0.055, sin(coal_angle) * (0.12 + 0.05 * (index % 4)))
 		add_child(coal)
+
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 12
+	smoke.lifetime = 3.2
+	smoke.position = Vector3(0, 1.45, 0)
+	var smoke_process := ParticleProcessMaterial.new()
+	smoke_process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	smoke_process.emission_sphere_radius = 0.28
+	smoke_process.direction = Vector3.UP
+	smoke_process.spread = 18.0
+	smoke_process.initial_velocity_min = 0.18
+	smoke_process.initial_velocity_max = 0.45
+	smoke_process.gravity = Vector3(0, 0.03, 0)
+	smoke_process.scale_min = 0.45
+	smoke_process.scale_max = 1.1
+	smoke.process_material = smoke_process
+	var smoke_mesh := QuadMesh.new()
+	smoke_mesh.size = Vector2(0.42, 0.42)
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	smoke_mat.albedo_color = Color(0.055, 0.045, 0.038, 0.16)
+	smoke_mesh.material = smoke_mat
+	smoke.draw_pass_1 = smoke_mesh
+	add_child(smoke)
 
 	var sparks := GPUParticles3D.new()
 	sparks.amount = 48
