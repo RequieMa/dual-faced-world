@@ -1,4 +1,4 @@
-extends Node3D
+﻿extends Node3D
 ## GPU compute fire v2: velocity advection + divergence + Jacobi pressure + projection.
 ## 64^3, local RenderingDevice compute, shared main Texture3D for the volume pass.
 
@@ -185,8 +185,8 @@ func _build_scene() -> void:
 	add_child(volume)
 
 	var camera := Camera3D.new()
-	camera.position = Vector3(0, 1.12, 2.85)
-	camera.fov = 42.0
+	camera.position = Vector3(0, 1.20, 3.35)
+	camera.fov = 50.0
 	add_child(camera)
 	camera.look_at(Vector3(0, 0.82, 0))
 
@@ -532,6 +532,9 @@ func _process(delta: float) -> void:
 		_label.text = "GPU compute fire v2 | 64^3 | 3-level V-cycle | %.1fs" % _time
 	if _light != null:
 		_light.light_energy = 3.0 + sin(_time * 7.0) * 0.4
+
+
+
 
 
 
