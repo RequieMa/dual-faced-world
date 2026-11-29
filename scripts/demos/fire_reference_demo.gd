@@ -312,43 +312,20 @@ func _build_sparks() -> void:
 	ember_mat.shader = load("res://shaders/fire/fire_ember.gdshader")
 	ember_mat.render_priority = 1
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.018, 0.018)
+	quad.size = Vector2(1.0, 1.0)
 	quad.material = ember_mat
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.12
-	pm.direction = Vector3(0.0, 1.0, 0.0)
-	pm.spread = 14.0
-	pm.initial_velocity_min = 1.0
-	pm.initial_velocity_max = 2.0
-	pm.gravity = Vector3(0.05, -0.8, 0.0)
-	pm.damping_min = 0.4
-	pm.damping_max = 1.0
-	pm.scale_min = 0.4
-	pm.scale_max = 0.9
-	pm.turbulence_enabled = true
-	pm.turbulence_noise_strength = 1.0
-	pm.turbulence_noise_scale = 3.0
-	pm.turbulence_influence_min = 0.2
-	pm.turbulence_influence_max = 0.6
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.9, 0.55, 1.0))
-	grad.set_color(1, Color(0.25, 0.02, 0.0, 0.0))
-	grad.add_point(0.35, Color(1.0, 0.5, 0.1, 0.95))
-	grad.add_point(0.75, Color(0.55, 0.08, 0.01, 0.6))
-	var gt := GradientTexture1D.new()
-	gt.gradient = grad
-	pm.color_ramp = gt
+	var proc := ShaderMaterial.new()
+	proc.shader = load("res://shaders/fire/fire_particle.gdshader")
 	_embers = GPUParticles3D.new()
-	_embers.amount = 90
-	_embers.lifetime = 1.5
+	_embers.amount = 560
+	_embers.lifetime = 2.5
 	_embers.preprocess = 2.0
-	_embers.explosiveness = 0.08
+	_embers.explosiveness = 0.0
 	_embers.randomness = 0.8
-	_embers.process_material = pm
+	_embers.process_material = proc
 	_embers.draw_pass_1 = quad
-	_embers.position = Vector3(0.0, 0.16, 0.0)
-	_embers.visibility_aabb = AABB(Vector3(-2.0, -1.0, -2.0), Vector3(4.0, 4.0, 4.0))
+	_embers.position = Vector3(0.0, 0.0, 0.0)
+	_embers.visibility_aabb = AABB(Vector3(-2.0, -1.0, -2.0), Vector3(4.0, 5.0, 4.0))
 	_scenery.add_child(_embers)
 
 func _attach_simulation() -> void:
@@ -375,6 +352,12 @@ func _attach_simulation() -> void:
 	m.set_shader_parameter("soot_edge", 0.0)
 	m.set_shader_parameter("max_steps", 640)
 	m.set_shader_parameter("haze_k", 1.0)
+	var proc := _embers.process_material as ShaderMaterial
+	if proc != null:
+		proc.set_shader_parameter("vel_tex", sim.velocity_texture())
+		proc.set_shader_parameter("box_min", sim.origin)
+		proc.set_shader_parameter("box_size", Vector3(sim.res) * sim.dx)
+		proc.set_shader_parameter("stokes", 0.4)
 	for mat in _surface_materials:
 		mat.set_shader_parameter("blackbody_lut", sim.blackbody_texture())
 	_slice.material_override.set_shader_parameter("state_tex", sim.state_texture())
@@ -535,14 +518,3 @@ func _update_sparks(dt: float) -> void:
 		_gust -= dt
 		if _gust <= 0.0 and sim != null:
 			sim.set_params({"windX": 0.0, "gust": 0.0})
-	if sim == null or _embers == null:
-		return
-	# flow-coupled emission: the plume speed/direction comes from the simulation's velocity field
-	var fluid: Vector3 = sim.velocity_at(Vector3(0.0, 0.5, 0.0))
-	var pm := _embers.process_material as ParticleProcessMaterial
-	if pm == null:
-		return
-	pm.direction = (Vector3(0.0, 1.0, 0.0) + fluid * 0.25).normalized()
-	var speed := clampf(fluid.length(), 0.8, 4.0)
-	pm.initial_velocity_min = speed * 0.6
-	pm.initial_velocity_max = speed * 1.25

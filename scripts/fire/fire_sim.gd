@@ -77,7 +77,9 @@ var _s_sharp_main: RID
 var _curl_main: RID
 var _bb_main: RID
 
-var _vel: RID
+var _vel_local: RID
+var _vel_main: RID
+var _vel_wrapper: Texture3DRD
 var _vel_x: RID
 var _vel_y: RID
 var _s_x: RID
@@ -229,7 +231,9 @@ func _create_textures() -> void:
 	_curl_main = curl_pair[0]
 	_curl_local = curl_pair[1]
 
-	_vel = _local_tex3d(rgba, res)
+	var vel_pair := _shared_tex3d(rgba, res)
+	_vel_main = vel_pair[0]
+	_vel_local = vel_pair[1]
 	_vel_x = _local_tex3d(rgba, res)
 	_vel_y = _local_tex3d(rgba, res)
 	_s_x = _local_tex3d(rgba, res)
@@ -258,6 +262,8 @@ func _create_textures() -> void:
 	_s2_wrapper.texture_rd_rid = _s2_main
 	_curl_wrapper = Texture3DRD.new()
 	_curl_wrapper.texture_rd_rid = _curl_main
+	_vel_wrapper = Texture3DRD.new()
+	_vel_wrapper.texture_rd_rid = _vel_main
 
 	var lut := FireColorScript.blackbody_lut(256, 400.0, 3000.0, 5000.0)
 	var f := RDTextureFormat.new()
@@ -330,10 +336,10 @@ func _uniform_buffer(binding: int, rid: RID, type: int = RenderingDevice.UNIFORM
 
 func _create_sets() -> void:
 	_sets["adv1"] = rd.uniform_set_create([
-		_uniform_buffer(0, _params_buf), _image(1, _vel), _image(2, _s_local), _image(3, _s2_local),
+		_uniform_buffer(0, _params_buf), _image(1, _vel_local), _image(2, _s_local), _image(3, _s2_local),
 		_image(4, _vel_x), _image(5, _s_x), _image(6, _s2_x)], _shaders["adv1"], 0)
 	_sets["adv2"] = rd.uniform_set_create([
-		_uniform_buffer(0, _params_buf), _image(1, _vel), _image(2, _s_local), _image(3, _s2_local),
+		_uniform_buffer(0, _params_buf), _image(1, _vel_local), _image(2, _s_local), _image(3, _s2_local),
 		_image(4, _vel_x), _image(5, _s_x), _image(6, _s2_x),
 		_image(7, _vel_y), _image(8, _s_y), _image(9, _s2_y)], _shaders["adv2"], 0)
 	_sets["curl"] = rd.uniform_set_create([
@@ -349,7 +355,7 @@ func _create_sets() -> void:
 		_uniform_buffer(0, _params_buf), _image(1, _vel_x), _image(2, _levels[0]["b"])], _shaders["div"], 0)
 	_sets["project"] = rd.uniform_set_create([
 		_uniform_buffer(0, _params_buf), _image(1, _vel_x), _image(2, _levels[0]["p"]),
-		_image(3, _geo), _image(4, _vel)], _shaders["project"], 0)
+		_image(3, _geo), _image(4, _vel_local)], _shaders["project"], 0)
 	_sets["lights"] = rd.uniform_set_create([
 		_uniform_buffer(0, _params_buf), _image(1, _s_local), _image(2, _bb_local),
 		_uniform_buffer(3, _lut_buf), _uniform_buffer(4, _lights_buf, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER),
@@ -359,19 +365,19 @@ func _create_sets() -> void:
 	_sets["curl_gen"] = rd.uniform_set_create([
 		_image(0, _noise), _image(1, _curl_local)], _shaders["curl_gen"], 0)
 	_sets["stats"] = rd.uniform_set_create([
-		_uniform_buffer(0, _params_buf), _image(1, _s_local), _image(3, _vel),
+		_uniform_buffer(0, _params_buf), _image(1, _s_local), _image(3, _vel_local),
 		_uniform_buffer(2, _stats_buf, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER)], _shaders["stats"], 0)
 	_sets["profile"] = rd.uniform_set_create([
 		_uniform_buffer(0, _params_buf), _uniform_buffer(1, _row_buf), _image(2, _s_local),
-		_image(4, _vel),
+		_image(4, _vel_local),
 		_uniform_buffer(3, _profile_buf, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER)], _shaders["profile"], 0)
 	_sets["sharpen"] = rd.uniform_set_create([
 		_uniform_buffer(0, _sharpen_buf), _image(1, _s_local), _image(2, _s_sharp_local)], _shaders["sharpen"], 0)
 	_sets["sparks"] = rd.uniform_set_create([
 		_uniform_buffer(0, _params_buf), _uniform_buffer(1, _spark_params_buf),
-		_image(2, _spark_local), _image(3, _vel), _image(4, _curl_local)], _shaders["sparks"], 0)
+		_image(2, _spark_local), _image(3, _vel_local), _image(4, _curl_local)], _shaders["sparks"], 0)
 	_sets["downsample"] = rd.uniform_set_create([
-		_uniform_buffer(0, _params_buf), _image(1, _vel),
+		_uniform_buffer(0, _params_buf), _image(1, _vel_local),
 		_uniform_buffer(2, _vel_buf, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER)], _shaders["downsample"], 0)
 
 	_sets["smooth"] = []
@@ -479,7 +485,7 @@ func prepare() -> void:
 
 
 func _reset_fields() -> void:
-	for tex in [_vel, _vel_x, _vel_y, _s_local, _s_x, _s_y, _s2_local, _s2_x, _s2_y, _vort, _s_sharp_local, _spark_local]:
+	for tex in [_vel_local, _vel_x, _vel_y, _s_local, _s_x, _s_y, _s2_local, _s2_x, _s2_y, _vort, _s_sharp_local, _spark_local]:
 		rd.texture_clear(tex, Color(0, 0, 0, 0), 0, 1, 0, 1)
 	_spark_carry = 0.0
 	_spark_cursor = 0
@@ -515,6 +521,10 @@ func s2_texture() -> Texture3DRD:
 
 func curl_texture() -> Texture3DRD:
 	return _curl_wrapper
+
+
+func velocity_texture() -> Texture3DRD:
+	return _vel_wrapper
 
 
 func blackbody_texture() -> Texture2DRD:
