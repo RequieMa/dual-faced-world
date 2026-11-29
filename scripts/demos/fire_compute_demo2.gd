@@ -8,6 +8,7 @@ const SIM_SHADER := "res://shaders/fire_sim.glsl"
 const DIV_SHADER := "res://shaders/fire_div.glsl"
 const PRESSURE_SHADER := "res://shaders/fire_pressure.glsl"
 const PROJECT_SHADER := "res://shaders/fire_project.glsl"
+const CORRECT_SHADER := "res://shaders/fire_correct.glsl"
 const VOLUME_SHADER := preload("res://shaders/fire_compute_volume.gdshader")
 
 var _main_rd: RenderingDevice
@@ -16,10 +17,12 @@ var _sim_shader: RID
 var _div_shader: RID
 var _pressure_shader: RID
 var _project_shader: RID
+var _correct_shader: RID
 var _sim_pipeline: RID
 var _div_pipeline: RID
 var _pressure_pipeline: RID
 var _project_pipeline: RID
+var _correct_pipeline: RID
 var _param_buffer: RID
 var _state_local: Array[RID] = []
 var _state_main: Array[RID] = []
@@ -156,26 +159,30 @@ func _init_compute() -> void:
 	var div := _compile(DIV_SHADER)
 	var pressure := _compile(PRESSURE_SHADER)
 	var project := _compile(PROJECT_SHADER)
-	if not sim.ok or not div.ok or not pressure.ok or not project.ok:
+	var correct := _compile(CORRECT_SHADER)
+	if not sim.ok or not div.ok or not pressure.ok or not project.ok or not correct.ok:
 		push_error("compute shader compile failed")
 		return
 	_sim_shader = sim.shader
 	_div_shader = div.shader
 	_pressure_shader = pressure.shader
 	_project_shader = project.shader
+	_correct_shader = correct.shader
 	_sim_pipeline = sim.pipeline
 	_div_pipeline = div.pipeline
 	_pressure_pipeline = pressure.pipeline
 	_project_pipeline = project.pipeline
+	_correct_pipeline = correct.pipeline
 	_param_buffer = _rd.uniform_buffer_create(32, PackedByteArray())
 
-	for i in 2:
+	for i in 3:
 		var main_tex := _main_rd.texture_create(_format(), RDTextureView.new(), [])
 		_state_main.append(main_tex)
 		_state_local.append(_share_to_local(main_tex))
 		var wrapper := Texture3DRD.new()
 		wrapper.texture_rd_rid = main_tex
 		_state_wrappers.append(wrapper)
+	for i in 2:
 		_velocity.append(_local_texture())
 		_pressure.append(_local_texture())
 	_divergence = _local_texture()
@@ -283,6 +290,15 @@ func _make_project_set(vel_in: int, p: int, vel_out: int) -> RID:
 	], _project_shader, 0)
 
 
+func _make_correct_set(orig: int, forward: int, vel: int, out: int) -> RID:
+	return _rd.uniform_set_create([
+		_uniform_image(0, _state_local[orig]),
+		_uniform_image(1, _state_local[forward]),
+		_uniform_image(2, _velocity[vel]),
+		_uniform_image(3, _state_local[out])
+	], _correct_shader, 0)
+
+
 func _make_blackbody_lut() -> ImageTexture:
 	var image := Image.create(256, 2, false, Image.FORMAT_RGBA8)
 	for i in 256:
@@ -323,12 +339,15 @@ func _process(delta: float) -> void:
 	var params := PackedFloat32Array([dt, _time, 0.18, 1.0, 0.5, 0.10, 0.5, 0.0])
 	_rd.buffer_update(_param_buffer, 0, 32, params.to_byte_array())
 
-	var state_out := 1 - _state_current
+	var state_forward := (_state_current + 1) % 3
+	var state_corrected := (state_forward + 1) % 3
 	var vel_out := 1 - _velocity_current
 	_rd.texture_clear(_pressure[0], Color(0, 0, 0, 0), 0, 1, 0, 1)
 	var list := _rd.compute_list_begin()
 	_run_pass(list, _sim_pipeline,
-		_make_sim_set(_velocity_current, vel_out, _state_current, state_out))
+		_make_sim_set(_velocity_current, vel_out, _state_current, state_forward))
+	_run_pass(list, _correct_pipeline,
+		_make_correct_set(_state_current, state_forward, vel_out, state_corrected))
 	_run_pass(list, _div_pipeline, _make_div_set(vel_out))
 	var pressure_src := 0
 	var pressure_dst := 1
@@ -343,7 +362,7 @@ func _process(delta: float) -> void:
 	_rd.submit()
 	_rd.sync()
 
-	_state_current = state_out
+	_state_current = state_corrected
 	_material.set_shader_parameter("fire_state", _state_wrappers[_state_current])
 	if _label != null:
 		_label.text = "GPU compute fire v2 | 64^3 | velocity + pressure | %.1fs" % _time
