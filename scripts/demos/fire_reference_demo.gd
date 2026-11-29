@@ -194,7 +194,7 @@ func _surface_material(kind: int) -> ShaderMaterial:
 	m.set_shader_parameter("kind", kind)
 	m.set_shader_parameter("ambient", 0.02)
 	m.set_shader_parameter("emit_k", 4.0)
-	m.set_shader_parameter("fire_k", 0.005)
+	m.set_shader_parameter("fire_k", 0.0035)
 	m.set_shader_parameter("bb_n", 256.0)
 	m.set_shader_parameter("bb_range", Vector2(400.0, 3000.0))
 	_surface_materials.append(m)
