@@ -3,7 +3,7 @@ extends SceneTree
 
 const MAIN_SCENE := "res://scenes/main.tscn"
 const FACELESS_SCRIPT := "res://scripts/room_demo/faceless_patrol.gd"
-const FIRE_SOURCE := Vector3(-11.0, 0.0, -22.0)
+const FIRE_SOURCE := Vector3(-17.0, 0.0, -26.5)
 
 var _failures: Array[String] = []
 var _checks := 0
@@ -59,7 +59,11 @@ func _initialize() -> void:
 	root.add_child(patrol)
 	var target := Node3D.new()
 	root.add_child(target)
-	target.global_position = Vector3(4.5, 0.0, 0.0)
+	var rings: Array = patrol.get_ring_radii()
+	var alert_point := (float(rings[1]) + float(rings[2])) * 0.5
+	var dash_point := (float(rings[0]) + float(rings[1])) * 0.5
+	var attack_point := float(rings[0]) * 0.6
+	target.global_position = Vector3(alert_point, 0.0, 0.0)
 	patrol.setup([Vector3.ZERO, Vector3(0.0, 0.0, 5.0)], target)
 	patrol.global_position = Vector3.ZERO
 	var caught := [false]
@@ -89,7 +93,7 @@ func _initialize() -> void:
 
 	# 中层：朝玩家冲刺。
 	patrol.reset_patrol()
-	target.global_position = Vector3(2.0, 0.0, 0.0)
+	target.global_position = Vector3(dash_point, 0.0, 0.0)
 	patrol.tick(0.1)
 	_check("中层进入 dash", String(patrol.get_state()["state"]) == "dash",
 		str(patrol.get_state()))
@@ -101,7 +105,7 @@ func _initialize() -> void:
 		and patrol.global_position.distance_to(dash_start) < 0.5, str(patrol.global_position))
 
 	# 内层：攻击并发出 caught。
-	target.global_position = Vector3(0.8, 0.0, 0.0)
+	target.global_position = Vector3(attack_point, 0.0, 0.0)
 	patrol.tick(0.1)
 	_check("内层进入 attack", String(patrol.get_state()["state"]) == "attack",
 		str(patrol.get_state()))

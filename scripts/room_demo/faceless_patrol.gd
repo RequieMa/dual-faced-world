@@ -7,12 +7,13 @@ extends CharacterBody3D
 
 signal player_caught
 
-const SEARCH_RINGS := [1.2, 2.8, 5.0]
+const SEARCH_RINGS := [0.8, 1.7, 3.0]
 const ALERT_SECONDS := 5.0
-const PATROL_SPEED := 0.95
-const SLOW_SPEED := 0.50
-const DASH_SPEED := 2.8
+const PATROL_SPEED := 0.80
+const SLOW_SPEED := 0.45
+const DASH_SPEED := 2.10
 const ATTACK_COOLDOWN := 3.0
+const ACCEL := 4.0
 
 var waypoints: Array[Vector3] = []
 var target: Node3D = null
@@ -31,10 +32,22 @@ var _body: MeshInstance3D = null
 var _head: MeshInstance3D = null
 var _agent: NavigationAgent3D = null
 var _patrol_target := Vector3.INF
+var _nav_grid = null
+var _path := PackedVector3Array()
+var _path_index := 0
+var _path_goal := Vector3.INF
+var _path_cooldown := 0.0
 
 
 func _ready() -> void:
 	_build_visuals()
+
+
+func set_nav_grid(grid) -> void:
+	_nav_grid = grid
+	_path = PackedVector3Array()
+	_path_goal = Vector3.INF
+	_path_cooldown = 0.0
 
 
 func set_navigation_bounds(room_min: Vector3, room_max: Vector3) -> void:
@@ -81,6 +94,10 @@ func reset_patrol() -> void:
 	_move_speed = 0.0
 	_waypoint_index = 0
 	_patrol_target = Vector3.INF
+	_path = PackedVector3Array()
+	_path_goal = Vector3.INF
+	_path_cooldown = 0.0
+	velocity = Vector3.ZERO
 	if _agent != null:
 		_agent.target_position = global_position
 	if not waypoints.is_empty():
@@ -97,6 +114,8 @@ func get_state() -> Dictionary:
 		"position": global_position,
 		"nav_target": _patrol_target,
 		"has_nav": _nav_ready(),
+		"path_points": _path.size(),
+		"has_grid": _nav_grid != null,
 	}
 
 
@@ -151,6 +170,9 @@ func _target_distance() -> float:
 func _move_toward_target(speed: float, delta: float) -> void:
 	var point := _clamp_point(target.global_position)
 	point.y = 0.0
+	if _nav_grid != null:
+		_follow_grid_path(point, speed, delta)
+		return
 	if _nav_usable_for(point):
 		_agent.target_position = point
 		var next := _agent.get_next_path_position()
@@ -162,9 +184,48 @@ func _move_toward_target(speed: float, delta: float) -> void:
 func _move_toward_point(point: Vector3, speed: float, delta: float) -> void:
 	point = _clamp_point(point)
 	point.y = 0.0
-	# 不再瞬间切到全速：从 0 加速到冲刺速度。
+	# 用 CharacterBody3D.move_and_slide 真正走碰撞，而不是直接写 global_position；
+	# 否则无面人会穿过箱子和墙。
 	_move_speed = move_toward(_move_speed, speed, 3.5 * delta)
-	global_position = _clamp_point(global_position.move_toward(point, _move_speed * delta))
+	var direction := point - global_position
+	direction.y = 0.0
+	if direction.length() > 0.01:
+		direction = direction.normalized()
+		velocity.x = move_toward(velocity.x, direction.x * _move_speed, ACCEL * delta)
+		velocity.z = move_toward(velocity.z, direction.z * _move_speed, ACCEL * delta)
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, ACCEL * delta)
+		velocity.z = move_toward(velocity.z, 0.0, ACCEL * delta)
+	velocity.y = 0.0
+	# 用显式 delta 的 move_and_collide：测试/低帧率下也不会因为物理 tick
+	# 取不到 delta 而“原地不动”，同时仍然会被墙/箱子挡住。
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	var collision := move_and_collide(motion)
+	if collision != null:
+		var remainder := collision.get_remainder().slide(collision.get_normal())
+		if remainder.length_squared() > 0.000001:
+			move_and_collide(remainder)
+	global_position = _clamp_point(global_position)
+
+
+func _follow_grid_path(goal: Vector3, speed: float, delta: float) -> void:
+	_path_cooldown = maxf(_path_cooldown - delta, 0.0)
+	if _path.is_empty() or _path_goal == Vector3.INF \
+			or _path_goal.distance_to(goal) > 0.6 or _path_cooldown <= 0.0:
+		_path = _nav_grid.find_path(global_position, goal)
+		_path_index = 0
+		_path_goal = goal
+		_path_cooldown = 0.55
+	if _path.is_empty():
+		_move_toward_point(goal, speed, delta)
+		return
+	while _path_index < _path.size() \
+			and global_position.distance_to(_path[_path_index]) < 0.30:
+		_path_index += 1
+	if _path_index >= _path.size():
+		_move_toward_point(goal, speed, delta)
+		return
+	_move_toward_point(_path[_path_index], speed, delta)
 
 
 func _nav_ready() -> bool:
@@ -204,6 +265,9 @@ func _patrol(delta: float) -> void:
 	if _patrol_target == Vector3.INF \
 			or global_position.distance_to(_patrol_target) < 0.35:
 		_pick_patrol_target()
+	if _nav_grid != null:
+		_follow_grid_path(_patrol_target, PATROL_SPEED, delta)
+		return
 	if _nav_usable_for(_patrol_target):
 		_agent.target_position = _patrol_target
 		var next := _agent.get_next_path_position()

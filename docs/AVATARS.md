@@ -70,6 +70,32 @@ zstd -d -f "external-assets\_work\lumine\Tactical Lumine.blend" `
 - `scripts/room_demo/room_player.gd` / `npc_actor.gd`
   - `attach_avatar()` 隐藏 primitive 身体，保留 NPC 的名字标签和视锥。
 
+## 启动性能：贴图降采样
+
+`soyo.glb` 原来带 3 张 **4096×4096** PNG，`lumine.glb` 带 3 张 2048×2048 PNG。
+运行时用 `GLTFDocument.append_from_file()` 同步解析，贴图解码会直接卡住启动：
+
+- 优化前（headless 场景装配）：Lumine 解析 ~166ms、Soyo ~385ms；
+- 优化后（1024×1024）：Lumine ~61ms、Soyo ~51ms；
+- 整个场景装配从 ~1.2s 降到 ~0.7s（GUI 首帧 ~1.7s → ~1.1s，暖启动）。
+
+用于重编码 GLB 内嵌贴图的工具（保留 mesh/skin/material/accessor 不变）：
+
+```sh
+python3 tools/optimize_avatar_glb.py external-assets/generated/soyo.glb \
+  --out external-assets/generated/soyo.glb --max-size 1024
+python3 tools/optimize_avatar_glb.py external-assets/generated/lumine.glb \
+  --out external-assets/generated/lumine.glb --max-size 1024
+```
+
+当前本机 `external-assets/generated/soyo.glb`、`lumine.glb` 已换成 1024 贴图版本，
+原始 4K 文件备份在 `external-assets/generated/_original_4k/`（两者都不入库）。
+重新导出模型后需要再跑一次；`--max-size 2048` 可以保留更高贴图精度，代价是启动慢一些。
+
+注意：**冷启动**第一次（或改过 shader 后）仍会有约 8–12s 的 Godot
+shader/pipeline 缓存构建时间，这是引擎侧的一次性成本，和 avatar/火焰资源无关；
+第二次启动会回到 ~1.4s（本机实测）。
+
 ## 二次元渲染
 
 `anime_toon.gdshader` 是参考 `E:\dev\vibe\reference` 的 my-npr 思路重写的 Godot 版本：

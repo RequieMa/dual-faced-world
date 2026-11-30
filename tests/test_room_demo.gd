@@ -234,9 +234,16 @@ func _run_scene_tests() -> void:
 	_check("3D 滚动屏有屏幕 UI", demo.scroll_ui != null)
 	_check("墙上监控屏有 3D 网格", demo.monitor_mesh != null)
 	_check("场景有程序化火焰系统", demo.fire_system != null)
-	_check("火焰有 3D 体积纹理", demo.fire_system != null and demo.fire_system._texture != null)
+	_check("火焰有 2D 火线蔓延纹理",
+		demo.fire_system != null and demo.fire_system._spread_texture != null)
 	_check("火焰有程序化音频", demo.fire_system != null and demo.fire_system._audio != null)
-	_check("火焰有可见火舌层", demo.fire_system != null and demo.fire_system._flames.size() > 0)
+	var fire_state: Dictionary = demo.fire_system.get_state()
+	if bool(fire_state.get("baked_ready", false)):
+		_check("火焰按红色火线铺烘焙火片",
+			int(fire_state.get("fire_cards", 0)) > 0, str(fire_state))
+	else:
+		_check("无烘焙产物时回退旧体积火",
+			demo.fire_system.find_child("FireVolume", true, false) != null)
 	_check("场景有水源和被子", demo._hintables.size() >= 3)
 	_check("场景有通往观察区的检修通道", demo.find_child("AccessCorridorFloor", true, false) != null)
 	_check("滚动屏有发送信号", demo.ui.has_signal("scroll_send_requested"))

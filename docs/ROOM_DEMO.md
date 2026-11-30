@@ -53,17 +53,24 @@
   `CharacterBody3D + move_and_slide`，会被墙体和家具挡住，不再穿墙。
   每个 NPC 只在自己的房间安全内圈巡逻（离墙至少 1.2m），原地不动超过 5 秒会强制换目标；
   火焰进入 4.2m 警戒圈时切换到避火逃跑，不再长时间面壁。
+  无面人进入 3.8m 威胁圈时，两人会用 **网格 A\*** 寻路到最近的家具背面盲区
+  （舞台侧 CrateA/柜子后、后台道具堆旁），到达后停下；无面人走开再恢复巡逻。
+  无面人本身用 `move_and_collide` + 同一张网格走位，搜索圈缩小到
+  内 0.8m / 中 1.7m / 外 3.0m，冲刺速度 2.1m/s，不再穿箱子直线滑行。
 - **线索**：2 个，放在房间角落/家具后面；NPC 只有走到很近且看得到时才会顺手捡，
   大多数情况需要玩家用激光或截图把他们引过去。
 - **飞鼠**：舞台/后台各有 1 只（共 2 只），尺寸与钥匙/线索 primitive 的 0.34m 一致。
   会在地面巡游、展开翼膜滑翔、贴墙攀爬；碰到线索会叼起，飞一段后在房间内换位置放下。
   已经预留火焰敏感接口：火源进入警戒半径时飞鼠立即转向并加速逃离（`set_fire_sources`）。
-- **火焰**：舞台中央有程序化 3D 燃烧场，火焰会随时间扩张并烧向舞台机位；
-  扩张到半径 3m 时舞台幕布/地台/道具会焦黑（区域损毁），
-  机位被火焰持续覆盖 **20 秒** 会走 `CameraSession.force_burn()` 过载爆炸。
-  燃烧场是 24×28×24、约 8Hz 的 CPU 网格（温度/燃料/烟尘 + 浮力半拉格朗日平流），
-  扩张速度 0.10m/s；可见火舌由多层 billboard + 黑体 LUT + 余烬粒子渲染，
-  0.45s 短激光线和顶部居中响应提示也在这里；音频是运行时合成的风声/噼啪声。
+- **火焰**：主场景运行时不跑实时 GPU 求解器。视觉换成**离线烘焙的 flipbook**：
+  64 帧 2048² 图集 + 每帧 8 个提取火光，运行时按 2D 火线的红色格点铺最多 32 张
+  小火片（`state=1` 高火片、`state=2` 矮余烬火片），所以火焰 footprint 会跟着红线长。
+  2D 火线、灼烧判定、20 秒机位烧毁、焦痕、禁区、余烬粒子和音频仍由
+  `fire_system.gd` 的玩法层负责。起火点在**舞台左后角** `(-17, 0.18, -26.5)`；
+  2D 火线的点燃率和模拟步长都调慢（12 秒只烧开一小片，约旧版 60% 速度），
+  最大半径 20m 仍可在后期威胁 C1/C2 机位。
+  实时 GPU 参考版本仍保留在 `scenes/demo_fire_reference.tscn`（需要较强 GPU），
+  轻量对照版本在 `scenes/demo_fire.tscn`。
 - **防火**：控制室和后台各有水桶，后台道具堆旁有湿被子。靠近按 `E`：水桶给 5 秒防护，
   被子给 30 秒防护；没有防护进入火场会被推回安全区。
 - **拍照**：NPC 捡到线索自动拍照；靠近水桶/被子也会拍照，可用激光把 NPC 引过去。
@@ -91,7 +98,11 @@
 | 3D 监控屏内容 | `scripts/room_demo/monitor_ui.gd` |
 | 3D 滚动屏内容 | `scripts/room_demo/scroll_screen_ui.gd` |
 | 飞鼠 | `scripts/room_demo/flying_squirrel.gd` |
-| 程序化火焰 | `scripts/room_demo/fire_system.gd` + `shaders/procedural_fire.gdshader` |
+| 火焰玩法层（2D 火线/烧毁/禁区） | `scripts/room_demo/fire_system.gd` |
+| 观察区网格寻路 / 盲区躲藏 | `scripts/room_demo/nav_grid.gd` |
+| 主场景火焰视觉（flipbook 火片） | `scripts/room_demo/fire_baked_system.gd` + `shaders/fire_flipbook.gdshader` |
+| 离线火焰烘焙 | `tools/bake_fire_flipbook.gd` |
+| Avatar 贴图降采样 | `tools/optimize_avatar_glb.py` |
 | 测试 | `tests/test_room_demo.gd` |
 
 Avatar 资产说明见 [docs/AVATARS.md](AVATARS.md)。当前：鸡哥 = 莽撞 NPC，
@@ -107,8 +118,9 @@ Soyo = 谨慎 NPC，Tactical Lumine = 玩家。枫丹 zip 只有材质预设、�
 godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
-godot --headless --path . --script tests/test_room_demo.gd   # 128 checks
-godot --headless --path . --script tests/run_all.gd          # 29 suites
+godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd # 20 checks
+godot --headless --path . --script tests/run_all.gd           # 36 suites
 ```
 
 交互自检：
@@ -124,10 +136,12 @@ godot --headless --path . --script tests/run_all.gd          # 29 suites
 - 鸡哥（莽撞）、Soyo（谨慎）、Tactical Lumine（玩家）已换成模型；枫丹 zip 只有材质
   预设、没有 mesh，暂不参与 demo（见 `docs/AVATARS.md`）；
 - 模型没有可用的跑步动画：Soyo/Lumine 只做了上臂放下的 A-pose，鸡哥是无骨骼静态模型；
-- NPC 用 waypoint 直线移动，没有导航网格/碰撞避让；
+- NPC 的普通游走仍是 waypoint 直线；只有躲无面人/无面人巡逻走网格 A*，
+  没有动态避让（NPC 之间不会互相绕行）；
 - 照片缩略图在 headless 下是占位色块；真实运行会截 SubViewport 画面；
-- 程序化火焰目前是 CPU 低分辨率版本：24×28×24、8Hz；可见火舌用多层 billboard +
-  黑体 LUT + 余烬粒子，体积 raymarch 层保留为实验但不显示。先保证效果和 20 秒烧毁逻辑；
-  后续可改 GPU compute、降低更新频率或复用纹理切片来优化；
+- 主场景火焰是离线烘焙的 flipbook 回放，不跑实时求解器；重新烘焙用
+  `godot --path . --script tools/bake_fire_flipbook.gd`，产物落在
+  `external-assets/generated/`（不入库；缺失时自动回退旧火焰视觉）。
+  参考 GPU 版本仍在 `demo_fire_reference`，在这台 AMD 机器上实时只有约 4 FPS；
 - 没有动画/音效/字幕；数值为 demo 尺度，不是最终设计；
 - 摄像头过载只做光效 + 机位烧毁，没有做物理爆炸伤害。

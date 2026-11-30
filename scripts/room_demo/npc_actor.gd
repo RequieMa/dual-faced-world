@@ -24,7 +24,7 @@ const STATE_SEARCH := "search"
 const ARRIVE_EPSILON := 0.08
 const AUTO_SEEK_RADIUS := 2.0
 const FIRE_AVOID_RADIUS := 4.2
-const FACELESS_THREAT_RADIUS := 6.0
+const FACELESS_THREAT_RADIUS := 4.0
 const WALL_CLEARANCE := 1.2
 const MAX_STATIONARY_SECONDS := 5.0
 const NPC_ACCEL := 5.0
@@ -61,9 +61,17 @@ var _fire_flee_target := Vector3.INF
 var _fire_escape_target := Vector3.INF
 var _fire_escape_index := 0
 var _faceless_threat := Vector3.INF
+var _faceless_threat_radius := FACELESS_THREAT_RADIUS
 var _faceless_flee_target := Vector3.INF
 var _faceless_fleeing := false
+var _faceless_hiding := false
 var _faceless_escape_index := 0
+var _hide_spots: Array[Vector3] = []
+var _nav_grid = null
+var _nav_path := PackedVector3Array()
+var _nav_path_index := 0
+var _nav_path_goal := Vector3.INF
+var _nav_path_cooldown := 0.0
 var _nav_min := Vector3.ZERO
 var _nav_max := Vector3.ZERO
 var _has_nav_bounds := false
@@ -176,6 +184,19 @@ func tick(delta: float, clues: Array) -> void:
 
 
 ## 房间导航边界：避免 NPC 走到墙边甚至贴墙“面壁”。
+func set_nav_grid(grid) -> void:
+	_nav_grid = grid
+	_nav_path = PackedVector3Array()
+	_nav_path_goal = Vector3.INF
+
+
+func set_hide_spots(points: Array) -> void:
+	_hide_spots.clear()
+	for point in points:
+		if point is Vector3:
+			_hide_spots.append(point)
+
+
 func set_navigation_bounds(room_min: Vector3, room_max: Vector3) -> void:
 	_nav_min = room_min + Vector3(WALL_CLEARANCE, 0, WALL_CLEARANCE)
 	_nav_max = room_max - Vector3(WALL_CLEARANCE, 0, WALL_CLEARANCE)
@@ -320,6 +341,9 @@ func get_state() -> Dictionary:
 		"ignoring": is_ignoring_signals(),
 		"fire_fleeing": _fire_fleeing,
 		"faceless_fleeing": _faceless_fleeing,
+		"faceless_hiding": _faceless_hiding,
+		"faceless_target": _faceless_flee_target,
+		"has_nav_grid": _nav_grid != null,
 		"stationary_time": _stationary_time,
 		"has_nav_bounds": _has_nav_bounds,
 		"vision_range": vision_range,
@@ -511,31 +535,95 @@ func _tick_fire_avoidance(delta: float) -> bool:
 	return true
 
 
-func set_faceless_threat(point: Vector3) -> void:
+func set_faceless_threat(point: Vector3, radius: float = -1.0) -> void:
 	_faceless_threat = point
+	if radius > 0.0:
+		_faceless_threat_radius = radius
 	if point == Vector3.INF:
 		_faceless_fleeing = false
+		_faceless_hiding = false
 		_faceless_flee_target = Vector3.INF
+		_nav_path = PackedVector3Array()
+		_nav_path_goal = Vector3.INF
 
 
 func _tick_faceless_avoidance(delta: float) -> bool:
 	if _faceless_threat == Vector3.INF:
 		_faceless_fleeing = false
+		_faceless_hiding = false
 		return false
 	var distance := global_position.distance_to(_faceless_threat)
-	if distance > FACELESS_THREAT_RADIUS:
+	if distance > _faceless_threat_radius:
 		_faceless_fleeing = false
+		_faceless_hiding = false
 		_faceless_flee_target = Vector3.INF
+		_nav_path = PackedVector3Array()
+		_nav_path_goal = Vector3.INF
 		return false
 	_faceless_fleeing = true
+	# 已经在盲区里就停下来，不再围着自己转圈；无面人走开后再恢复巡逻。
+	if _faceless_hiding:
+		if _faceless_flee_target != Vector3.INF \
+				and global_position.distance_to(_faceless_flee_target) < 0.45:
+			_decelerate(delta)
+			return true
+		_faceless_hiding = false
 	if _faceless_flee_target == Vector3.INF \
 			or global_position.distance_to(_faceless_flee_target) < 0.35:
 		_faceless_flee_target = _best_faceless_escape_target()
-	_move_toward(_faceless_flee_target, maxf(speed * 1.7, 1.4), delta)
+		_nav_path = PackedVector3Array()
+		_nav_path_goal = Vector3.INF
+	var move_speed := maxf(speed * 1.7, 1.4)
+	if _nav_grid != null:
+		_follow_nav_path(_faceless_flee_target, move_speed, delta)
+	else:
+		_move_toward(_faceless_flee_target, move_speed, delta)
+	if global_position.distance_to(_faceless_flee_target) < 0.45:
+		_faceless_hiding = true
+		_decelerate(delta)
 	return true
 
 
+## 网格寻路；目标点被箱子占住时会吸附到最近可走格。
+func _follow_nav_path(goal: Vector3, move_speed: float, delta: float) -> void:
+	_nav_path_cooldown = maxf(_nav_path_cooldown - delta, 0.0)
+	if _nav_path.is_empty() or _nav_path_goal == Vector3.INF \
+			or _nav_path_goal.distance_to(goal) > 0.6 or _nav_path_cooldown <= 0.0:
+		_nav_path = _nav_grid.find_path(global_position, goal)
+		_nav_path_index = 0
+		_nav_path_goal = goal
+		_nav_path_cooldown = 0.55
+	if _nav_path.is_empty():
+		_move_toward(goal, move_speed, delta)
+		return
+	while _nav_path_index < _nav_path.size() \
+			and global_position.distance_to(_nav_path[_nav_path_index]) < 0.30:
+		_nav_path_index += 1
+	if _nav_path_index >= _nav_path.size():
+		_move_toward(goal, move_speed, delta)
+		return
+	_move_toward(_nav_path[_nav_path_index], move_speed, delta)
+
+
+## 优先去场景里预设的盲区（箱子/柜子背面）。盲区不可走或没有时，退回
+## “房间中心/巡逻点/背离无面人方向”里离无面人最远且可走的一个。
 func _best_faceless_escape_target() -> Vector3:
+	var best := Vector3.INF
+	var best_score := INF
+	for spot in _hide_spots:
+		var target := _clamp_target(Vector3(spot.x, global_position.y, spot.z))
+		if _nav_grid != null and not _nav_grid.is_walkable(target):
+			continue
+		var faceless_distance := target.distance_to(_faceless_threat)
+		# 离无面人越远越好，同时别为了一个死角横穿整个房间。
+		var score := global_position.distance_to(target) * 0.55 - faceless_distance * 1.4
+		if faceless_distance < _faceless_threat_radius * 0.9:
+			score += 100.0
+		if score < best_score:
+			best_score = score
+			best = target
+	if best != Vector3.INF:
+		return best
 	var candidates: Array[Vector3] = []
 	candidates.append(Vector3((_nav_min.x + _nav_max.x) * 0.5,
 		global_position.y, (_nav_min.z + _nav_max.z) * 0.5))

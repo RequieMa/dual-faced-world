@@ -17,7 +17,8 @@ const UI_SCRIPT := preload("res://scripts/room_demo/room_ui.gd")
 const MONITOR_UI_SCRIPT := preload("res://scripts/room_demo/monitor_ui.gd")
 const SCROLL_UI_SCRIPT := preload("res://scripts/room_demo/scroll_screen_ui.gd")
 const SQUIRREL_SCRIPT := preload("res://scripts/room_demo/flying_squirrel.gd")
-const FIRE_SCRIPT := preload("res://scripts/room_demo/fire_system.gd")
+const FIRE_SCRIPT := preload("res://scripts/room_demo/fire_baked_system.gd")
+const NAV_GRID_SCRIPT := preload("res://scripts/room_demo/nav_grid.gd")
 const FACELESS_SCRIPT := preload("res://scripts/room_demo/faceless_patrol.gd")
 const LENS_SHADER := preload("res://shaders/lens_distortion.gdshader")
 const LENS_STRENGTH := 0.045
@@ -70,12 +71,25 @@ const STAGE_CLUE_MAX := Vector3(-3.0, 0.38, -14.2)
 const BACKSTAGE_CLUE_MIN := Vector3(1.2, 0.38, -21.0)
 const BACKSTAGE_CLUE_MAX := Vector3(8.8, 0.38, -15.2)
 const CLUE_FIRE_CLEARANCE := 3.0
-const FIRE_SOURCE_POS := Vector3(-11.0, 0.0, -22.0)
+const FIRE_SOURCE_POS := Vector3(-17.0, 0.0, -26.5)
+const NAV_MIN := Vector3(-19.5, 0.0, -29.0)
+const NAV_MAX := Vector3(9.2, 0.0, -13.2)
+## 无面人靠近时 NPC 会跑去这些“家具背面”的盲区；点位在 NPC 的
+## 导航边界内，且不能被箱子/柜子占住（启动时用 nav_grid 校验）。
+const STAGE_HIDE_SPOTS := [
+	Vector3(-8.2, 0.0, -21.3),
+	Vector3(-13.8, 0.0, -16.4),
+]
+const BACKSTAGE_HIDE_SPOTS := [
+	Vector3(5.8, 0.0, -20.7),
+	Vector3(8.0, 0.0, -17.4),
+]
 
 var player: CharacterBody3D = null
 var npcs: Array[Node] = []
 var squirrels: Array[Node] = []
 var fire_system: Node3D = null
+var nav_grid = null
 var faceless_patrol: Node = null
 var faceless_caught_count := 0
 var feeds: Array[Dictionary] = []
@@ -119,6 +133,7 @@ func _ready() -> void:
 	add_child(_world)
 	_build_control_room()
 	_build_observation_rooms()
+	_build_nav_grid()
 	_build_navigation_region()
 	_build_fire_hazards()
 	_build_clues()
@@ -160,7 +175,10 @@ func tick(delta: float) -> void:
 		if is_instance_valid(npc):
 			if fire_system != null:
 				npc.set_fire_sources(fire_system.get_fire_points())
-			npc.set_faceless_threat(faceless_point)
+			var threat_radius := 4.0
+			if faceless_patrol != null:
+				threat_radius = float(faceless_patrol.get_ring_radii()[2]) + 0.8
+			npc.set_faceless_threat(faceless_point, threat_radius)
 			npc.tick(npc_delta, _clues)
 	for squirrel in squirrels:
 		if is_instance_valid(squirrel):
@@ -964,6 +982,12 @@ func _build_observation_rooms() -> void:
 			Color(0.3, 0.33, 0.4), false)
 
 
+func _build_nav_grid() -> void:
+	var obstacles: Array[Rect2] = NAV_GRID_SCRIPT.collect_obstacles(_world, NAV_MIN, NAV_MAX)
+	nav_grid = NAV_GRID_SCRIPT.new()
+	nav_grid.build(NAV_MIN, NAV_MAX, obstacles)
+
+
 func _build_navigation_region() -> void:
 	# 无面人的可行走区域只包含舞台/后台，不包含玩家控制室。
 	var nav := NavigationMesh.new()
@@ -1436,7 +1460,7 @@ func _build_player() -> void:
 func _build_npcs() -> void:
 	# 每个 NPC 只在自己房间的“安全内圈”里巡逻，避免穿过门洞后贴着墙走或面壁。
 	var stage_waypoints := [
-		Vector3(-17.0, 0, -27.0), Vector3(-4.0, 0, -27.0),
+		Vector3(-12.5, 0, -24.5), Vector3(-4.0, 0, -27.0),
 		Vector3(-17.0, 0, -15.0), Vector3(-4.0, 0, -15.0),
 		Vector3(-11.0, 0, -21.5),
 	]
@@ -1450,6 +1474,8 @@ func _build_npcs() -> void:
 	reckless.configure("reckless", "reckless", Vector3(-7.0, 0, -18.5), stage_waypoints)
 	_world.add_child(reckless)
 	reckless.set_navigation_bounds(Vector3(-19, 0, -29), Vector3(-3, 0, -14))
+	reckless.set_nav_grid(nav_grid)
+	reckless.set_hide_spots(STAGE_HIDE_SPOTS)
 	# 固定跑向舞台右侧门洞附近，避免在火里左右换目标打转。
 	reckless.set_fire_escape_target(Vector3(-4.5, 0, -17.5))
 	reckless.clue_collected.connect(_on_clue_collected)
@@ -1462,6 +1488,8 @@ func _build_npcs() -> void:
 	cautious.configure("cautious", "cautious", Vector3(5.5, 0, -18.5), backstage_waypoints)
 	_world.add_child(cautious)
 	cautious.set_navigation_bounds(Vector3(-0.5, 0, -22), Vector3(9.5, 0, -14))
+	cautious.set_nav_grid(nav_grid)
+	cautious.set_hide_spots(BACKSTAGE_HIDE_SPOTS)
 	cautious.clue_collected.connect(_on_clue_collected)
 	var soyo := AVATAR_LOADER.load_avatar(SOYO_GLB, 1.72, 180.0)
 	if soyo != null:
@@ -1483,6 +1511,7 @@ func _build_faceless_patrol() -> void:
 		Vector3(8.0, 0, -17.0),
 	]
 	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(9.2, 0, -13.2))
+	faceless_patrol.set_nav_grid(nav_grid)
 	faceless_patrol.setup(patrol_points, player)
 	faceless_patrol.player_caught.connect(_on_faceless_caught)
 

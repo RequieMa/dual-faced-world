@@ -13,18 +13,23 @@ const GRID := Vector3i(24, 28, 24)
 const BOX_MIN := Vector3(-20.0, 0.0, -30.0)
 # 火场扩大后，机位抬高到 4m 左右；体积顶面仍低于机位，保证能看到火焰顶面。
 const BOX_MAX := Vector3(-2.0, 6.0, -13.0)
-const SOURCE := Vector3(-11.0, 0.18, -22.0)
+const SOURCE := Vector3(-17.0, 0.18, -26.5)
 const SIM_HZ := 8.0
-const FIRE_START_RADIUS := 1.8
-const FIRE_MAX_RADIUS := 12.0
-const FIRE_GROWTH_PER_SEC := 0.10
+const FIRE_START_RADIUS := 0.9
+const FIRE_MAX_RADIUS := 20.0
+const FIRE_GROWTH_PER_SEC := 0.06
 const CAMERA_BURN_TIME := 20.0
 
 const CAMERA_BURN_RADIUS := 0.45
 
 # 2D 火线蔓延网格：空间上按燃料/风向各向异性，时间上由燃烧计时推进。
 const SPREAD_GRID := Vector2i(48, 48)
-const SPREAD_BURN_SECONDS := 7.0
+const SPREAD_STEP_SECONDS := 0.30
+const SPREAD_BURN_SECONDS := 8.0
+## 火线点燃概率：基准 + 顺风加成。旧值 0.035/0.38，火头 ~0.3m/s；
+## 现在整体压到约 1/3，同时把模拟步长放慢，避免 10 秒烧满舞台。
+const SPREAD_RATE_BASE := 0.025
+const SPREAD_RATE_WIND := 0.28
 
 var age := 0.0
 var radius := FIRE_START_RADIUS
@@ -227,8 +232,8 @@ func _refresh_spread_texture() -> void:
 
 
 func _tick_spread(delta: float) -> void:
-	var step_count := clampi(ceili(delta / 0.20), 1, 300)
-	var step := minf(delta / float(step_count), 0.20)
+	var step_count := clampi(ceili(delta / SPREAD_STEP_SECONDS), 1, 300)
+	var step := minf(delta / float(step_count), SPREAD_STEP_SECONDS)
 	var gust := 0.22 * sin(age * 0.11)
 	_wind = Vector2(0.8, 0.6).rotated(gust).normalized()
 	for step_index in step_count:
@@ -252,7 +257,7 @@ func _tick_spread(delta: float) -> void:
 						var direction := Vector2(float(dx), float(dz)).normalized()
 						var alignment := maxf(direction.dot(_wind), 0.0)
 						# 顺风头部快、侧翼中等、逆风尾部慢；燃料越多越容易接火。
-						var rate := (0.035 + 0.38 * alignment * alignment) \
+						var rate := (SPREAD_RATE_BASE + SPREAD_RATE_WIND * alignment * alignment) \
 							* _spread_fuel[ni] * 0.95
 						if _rng.randf() < 1.0 - exp(-rate * step):
 							ignite.append(ni)
