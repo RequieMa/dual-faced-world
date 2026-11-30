@@ -29,7 +29,7 @@ const CLIMB_SPEED := 0.55
 const FLEE_SPEED := 2.1
 const FIRE_WARNING_RADIUS := 3.5
 const FIRE_PANIC_RADIUS := 2.2
-const CARRY_RADIUS := 0.34
+const CARRY_RADIUS := 0.90
 const CARRY_TIME_MIN := 3.0
 const CARRY_TIME_MAX := 6.0
 const FLOOR_Y := 0.18
@@ -112,7 +112,7 @@ func tick(delta: float) -> void:
 	var target := _target
 	var move_speed := _speed
 	if _panic:
-		target = global_position + _away_from_fire() * 2.2
+		target = _fire_safe_target()
 		target.y = 0.9
 		move_speed = FLEE_SPEED * (1.35 if _panic_near else 1.0)
 	elif _state == "wander":
@@ -259,6 +259,31 @@ func _update_fire_panic() -> void:
 			_panic = true
 			_panic_near = distance < FIRE_PANIC_RADIUS
 			return
+
+
+## 在房间的四个角和中心里选离所有火点最远的点，避免只按“最近火点”反方向跑，
+## 结果跑进另一片火区。
+func _fire_safe_target() -> Vector3:
+	if fire_points.is_empty():
+		return global_position
+	var candidates: Array[Vector3] = [
+		Vector3(room_min.x + 0.8, FLOOR_Y, room_min.z + 0.8),
+		Vector3(room_max.x - 0.8, FLOOR_Y, room_min.z + 0.8),
+		Vector3(room_min.x + 0.8, FLOOR_Y, room_max.z - 0.8),
+		Vector3(room_max.x - 0.8, FLOOR_Y, room_max.z - 0.8),
+		Vector3((room_min.x + room_max.x) * 0.5, FLOOR_Y,
+			(room_min.z + room_max.z) * 0.5),
+	]
+	var best := global_position
+	var best_score := -INF
+	for candidate in candidates:
+		var score := INF
+		for point in fire_points:
+			score = minf(score, Vector2(candidate.x - point.x, candidate.z - point.z).length())
+		if score > best_score:
+			best_score = score
+			best = candidate
+	return best
 
 
 func _away_from_fire() -> Vector3:

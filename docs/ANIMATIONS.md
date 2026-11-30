@@ -34,6 +34,19 @@ godot --path . --scene scenes/demo_animation.tscn
 
 左侧按钮是动作名；点击后循环播放，标题显示当前动作。
 
+## Room demo 的 NPC 动画
+
+`demo_animation` 的 Mixamo 库只重定向到了 **Lumine（Bip001）**，不是通用资产：
+
+- 谨慎 NPC 用的是 MMD 骨骼 Soyo（223 骨身体 + 84 骨 dress），骨骼名是
+  `足.L`、`ひざ.L`、`腕.L`、`上半身` 等，和 Bip001 不兼容；
+- 莽撞 NPC 是鸡哥静态 FBX，没有骨架。
+
+所以 room demo 里没有直接播放 Mixamo 动作，而是在 `npc_actor.gd` 里给有骨架的 NPC
+加了轻量程序化 idle/walk：走路时腿/膝/上臂反相摆动，停下时上半身呼吸、手臂轻微晃动。
+鸡哥没有骨骼，只保留视觉根节点的上下 bob。要上 Mixamo 动作，需要先做 Bip001→MMD 的
+骨骼重定向，不能直接把 `lumine_mixamo_animations.glb` 挂上去。
+
 ## 说明
 
 - Mixamo 下载设置为 `FBX 7.4`、`Without Skin`、`30fps`、`none`。

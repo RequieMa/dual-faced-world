@@ -6,6 +6,7 @@ extends CharacterBody3D
 ## 视觉先用 primitive，后面可替换模型。
 
 signal player_caught
+signal npc_caught(npc: Node3D)
 
 const SEARCH_RINGS := [0.8, 1.7, 3.0]
 const ALERT_SECONDS := 5.0
@@ -17,6 +18,10 @@ const ACCEL := 4.0
 
 var waypoints: Array[Vector3] = []
 var target: Node3D = null
+var npc_targets: Array[Node3D] = []
+var fire_points: Array[Vector3] = []
+var fire_escape_target := Vector3.INF
+var fire_fleeing := false
 var state := "patrol"
 var alert_remaining := 0.0
 var caught_count := 0
@@ -37,10 +42,26 @@ var _path := PackedVector3Array()
 var _path_index := 0
 var _path_goal := Vector3.INF
 var _path_cooldown := 0.0
+var _active_target: Node3D = null
 
 
 func _ready() -> void:
 	_build_visuals()
+
+
+func set_npc_targets(targets: Array) -> void:
+	npc_targets.clear()
+	for node in targets:
+		if node is Node3D:
+			npc_targets.append(node)
+
+
+func set_fire_sources(points: Array[Vector3]) -> void:
+	fire_points = points.duplicate()
+
+
+func set_fire_escape_target(point: Vector3) -> void:
+	fire_escape_target = point
 
 
 func set_nav_grid(grid) -> void:
@@ -97,6 +118,7 @@ func reset_patrol() -> void:
 	_path = PackedVector3Array()
 	_path_goal = Vector3.INF
 	_path_cooldown = 0.0
+	_active_target = null
 	velocity = Vector3.ZERO
 	if _agent != null:
 		_agent.target_position = global_position
@@ -116,17 +138,22 @@ func get_state() -> Dictionary:
 		"has_nav": _nav_ready(),
 		"path_points": _path.size(),
 		"has_grid": _nav_grid != null,
+		"active_target": _active_target.name if _active_target != null and is_instance_valid(_active_target) else "",
+		"fire_fleeing": fire_fleeing,
 	}
 
 
 func tick(delta: float) -> void:
-	if delta <= 0.0 or target == null or not is_instance_valid(target):
+	if delta <= 0.0:
 		return
+	if _tick_fire_avoidance(delta):
+		return
+	_active_target = _pick_active_target()
 	if _attack_cooldown > 0.0:
 		_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
 		return
-	if not _target_is_on_map():
-		# 玩家回到控制室/玩家房间时，无面人不能跨地图追击。
+	if _active_target == null:
+		# 玩家回到控制室/没有可见 NPC 时，无面人不能跨地图追击。
 		state = "patrol"
 		alert_remaining = 0.0
 		_patrol(delta)
@@ -134,7 +161,10 @@ func tick(delta: float) -> void:
 
 	var distance := _target_distance()
 	if distance <= SEARCH_RINGS[0]:
-		_attack()
+		if _active_target == target:
+			_attack_player()
+		else:
+			_attack_npc(_active_target)
 		return
 	if distance <= SEARCH_RINGS[1]:
 		state = "dash"
@@ -161,10 +191,81 @@ func tick(delta: float) -> void:
 
 
 func _target_distance() -> float:
-	if target == null or not is_instance_valid(target):
+	if _active_target == null or not is_instance_valid(_active_target):
 		return INF
-	var offset := target.global_position - global_position
+	var offset := _active_target.global_position - global_position
 	return Vector2(offset.x, offset.z).length()
+
+
+## 玩家和 NPC 里选最近的可见目标；NPC 藏到道具后面时 LOS 被挡住，无面人看不到。
+func _pick_active_target() -> Node3D:
+	var best: Node3D = null
+	var best_distance := float(SEARCH_RINGS[2])
+	if target != null and is_instance_valid(target) and _target_is_on_map():
+		# 玩家沿用原来的距离判定；只有 NPC 需要躲到遮挡物后面才生效。
+		var player_distance := global_position.distance_to(target.global_position)
+		if player_distance <= best_distance:
+			best = target
+			best_distance = player_distance
+	for npc in npc_targets:
+		if npc == null or not is_instance_valid(npc):
+			continue
+		if not _point_is_on_map(npc.global_position):
+			continue
+		var npc_distance := global_position.distance_to(npc.global_position)
+		if npc_distance < best_distance and _has_line_of_sight(npc):
+			best = npc
+			best_distance = npc_distance
+	return best
+
+
+func _point_is_on_map(point: Vector3) -> bool:
+	if not _has_nav_bounds:
+		return true
+	return point.x >= _nav_min.x and point.x <= _nav_max.x \
+		and point.z >= _nav_min.z and point.z <= _nav_max.z
+
+
+func _has_line_of_sight(node: Node3D) -> bool:
+	if not is_inside_tree():
+		return true
+	var world := get_world_3d()
+	if world == null:
+		return true
+	var space := world.direct_space_state
+	if space == null:
+		return true
+	var from := global_position + Vector3(0.0, 1.35, 0.0)
+	var to := node.global_position + Vector3(0.0, 1.0, 0.0)
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.collision_mask = 1
+	var exclude: Array[RID] = [get_rid()]
+	if node is CollisionObject3D:
+		exclude.append((node as CollisionObject3D).get_rid())
+	query.exclude = exclude
+	var hit := space.intersect_ray(query)
+	return hit.is_empty()
+
+
+func _tick_fire_avoidance(delta: float) -> bool:
+	fire_fleeing = false
+	if fire_points.is_empty() or fire_escape_target == Vector3.INF:
+		return false
+	var nearest := INF
+	for point in fire_points:
+		nearest = minf(nearest, global_position.distance_to(point))
+	if nearest > 4.5:
+		return false
+	fire_fleeing = true
+	state = "flee_fire"
+	alert_remaining = 0.0
+	var safe := _clamp_point(fire_escape_target)
+	safe.y = 0.0
+	if _nav_grid != null:
+		_follow_grid_path(safe, maxf(DASH_SPEED, 2.4), delta)
+	else:
+		_move_toward_point(safe, maxf(DASH_SPEED, 2.4), delta)
+	return true
 
 
 func _move_toward_target(speed: float, delta: float) -> void:
@@ -252,7 +353,11 @@ func _pick_patrol_target() -> void:
 			var candidate := NavigationServer3D.map_get_random_point(map, 1, true)
 			if candidate == Vector3.ZERO or candidate.distance_to(global_position) < 2.0:
 				continue
-			_patrol_target = _clamp_point(candidate)
+			var clamped := _clamp_point(candidate)
+			# 手写 NavMesh 的随机点可能贴在墙里；用 0.4m 网格确认真能走到。
+			if _nav_grid != null and _nav_grid.find_path(global_position, clamped).is_empty():
+				continue
+			_patrol_target = clamped
 			return
 	if waypoints.is_empty():
 		_patrol_target = _clamp_point(global_position)
@@ -277,11 +382,18 @@ func _patrol(delta: float) -> void:
 	_move_toward_point(_patrol_target, PATROL_SPEED, delta)
 
 
-func _attack() -> void:
+func _attack_player() -> void:
 	state = "attack"
 	caught_count += 1
 	_attack_cooldown = ATTACK_COOLDOWN
 	player_caught.emit()
+
+
+func _attack_npc(npc: Node3D) -> void:
+	state = "attack"
+	caught_count += 1
+	_attack_cooldown = ATTACK_COOLDOWN
+	npc_caught.emit(npc)
 
 
 func _build_visuals() -> void:

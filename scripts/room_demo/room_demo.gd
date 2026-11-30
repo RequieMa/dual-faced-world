@@ -74,6 +74,8 @@ const CLUE_FIRE_CLEARANCE := 3.0
 const FIRE_SOURCE_POS := Vector3(-17.0, 0.0, -26.5)
 const NAV_MIN := Vector3(-19.5, 0.0, -29.0)
 const NAV_MAX := Vector3(14.2, 0.0, -13.2)
+## 火势扩大后 NPC/无面人的统一撤离点：舞台人员穿过右侧门洞退到后台深处。
+const FIRE_SAFE_BACKSTAGE := Vector3(10.0, 0.0, -23.5)
 ## 无面人靠近时 NPC 会跑去这些“家具背面”的盲区；点位在 NPC 的
 ## 导航边界内，且不能被箱子/柜子占住（启动时用 nav_grid 校验）。
 const STAGE_HIDE_SPOTS := [
@@ -188,7 +190,10 @@ func tick(delta: float) -> void:
 		faceless_patrol.tick(npc_delta)
 	if fire_system != null:
 		fire_system.tick(delta)
-		set_fire_sources(fire_system.get_fire_points())
+		var fire_points: Array[Vector3] = fire_system.get_fire_points()
+		set_fire_sources(fire_points)
+		if faceless_patrol != null and is_instance_valid(faceless_patrol):
+			faceless_patrol.set_fire_sources(fire_points)
 		_update_fire_camera_exposure(delta)
 		_update_fire_damage()
 	if monitor_ui != null and camera_session != null:
@@ -1481,7 +1486,7 @@ func _build_npcs() -> void:
 	reckless.set_nav_grid(nav_grid)
 	reckless.set_hide_spots(STAGE_HIDE_SPOTS)
 	# 固定跑向舞台右侧门洞附近，避免在火里左右换目标打转。
-	reckless.set_fire_escape_target(Vector3(-4.5, 0, -17.5))
+	reckless.set_fire_escape_target(FIRE_SAFE_BACKSTAGE)
 	reckless.clue_collected.connect(_on_clue_collected)
 	var chicken := AVATAR_LOADER.load_avatar(CHICKEN_GLB, 1.72, 180.0)
 	if chicken != null:
@@ -1494,6 +1499,7 @@ func _build_npcs() -> void:
 	cautious.set_navigation_bounds(Vector3(-0.5, 0, -26), Vector3(14.5, 0, -14))
 	cautious.set_nav_grid(nav_grid)
 	cautious.set_hide_spots(BACKSTAGE_HIDE_SPOTS)
+	cautious.set_fire_escape_target(FIRE_SAFE_BACKSTAGE)
 	cautious.clue_collected.connect(_on_clue_collected)
 	var soyo := AVATAR_LOADER.load_avatar(SOYO_GLB, 1.72, 180.0)
 	if soyo != null:
@@ -1516,8 +1522,13 @@ func _build_faceless_patrol() -> void:
 	]
 	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(14.2, 0, -13.2))
 	faceless_patrol.set_nav_grid(nav_grid)
+	faceless_patrol.set_npc_targets(npcs)
+	faceless_patrol.set_fire_escape_target(FIRE_SAFE_BACKSTAGE)
+	if fire_system != null:
+		faceless_patrol.set_fire_sources(fire_system.get_fire_points())
 	faceless_patrol.setup(patrol_points, player)
 	faceless_patrol.player_caught.connect(_on_faceless_caught)
+	faceless_patrol.npc_caught.connect(_on_faceless_caught_npc)
 
 
 func _on_faceless_caught() -> void:
@@ -1528,6 +1539,14 @@ func _on_faceless_caught() -> void:
 		player.velocity = Vector3.ZERO
 	if faceless_patrol != null and is_instance_valid(faceless_patrol):
 		faceless_patrol.reset_patrol()
+
+
+func _on_faceless_caught_npc(npc: Node3D) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	npc.apply_stun(3.0)
+	var label: String = String(npc.get("npc_id"))
+	_notify("无面人抓住了 %s，暂时动不了" % label)
 
 
 func _build_ui() -> void:

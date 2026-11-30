@@ -39,6 +39,8 @@ const SPOT_RANGE_SCALE := 0.6
 const SPOT_ANGLE_SCALE := 0.6
 const LOOK_YAW_DEG := 24.0
 const LOOK_PITCH_DEG := 7.0
+## NPC 自身视觉层：视锥 SpotLight 不照这一层，避免照亮自己的脸。
+const NPC_AVATAR_LAYER := 3
 
 var npc_id := ""
 var personality := PERSONALITY_CAUTIOUS
@@ -68,6 +70,7 @@ var _faceless_flee_target := Vector3.INF
 var _faceless_fleeing := false
 var _faceless_hiding := false
 var _hide_hold := 0.0
+var _stun_time := 0.0
 var _faceless_escape_index := 0
 var _hide_spots: Array[Vector3] = []
 var _nav_grid = null
@@ -97,6 +100,16 @@ var _look_pitch := 0.0
 var _look_target_yaw := 0.0
 var _look_target_pitch := 0.0
 var _look_timer := 0.0
+var _avatar_skeleton: Skeleton3D = null
+var _bone_rest: Dictionary = {}
+var _bone_leg_l := -1
+var _bone_leg_r := -1
+var _bone_knee_l := -1
+var _bone_knee_r := -1
+var _bone_arm_l := -1
+var _bone_arm_r := -1
+var _bone_spine := -1
+var _avatar_walk_phase := 0.0
 
 var _signal_search_time := 1.2
 var _waste_limit := 3
@@ -158,6 +171,11 @@ func tick(delta: float, clues: Array) -> void:
 	if delta <= 0.0:
 		return
 	_now += delta
+	if _stun_time > 0.0:
+		# 被无面人抓住：原地僵直，不能再躲/巡逻；时间结束后继续。
+		_stun_time = maxf(_stun_time - delta, 0.0)
+		_decelerate(delta)
+		return
 	var before := global_position
 	_update_vision_look(delta)
 	_update_vision_visual()
@@ -345,6 +363,7 @@ func get_state() -> Dictionary:
 		"fire_fleeing": _fire_fleeing,
 		"faceless_fleeing": _faceless_fleeing,
 		"faceless_hiding": _faceless_hiding,
+		"stunned": _stun_time > 0.0,
 		"faceless_target": _faceless_flee_target,
 		"has_nav_grid": _nav_grid != null,
 		"stationary_time": _stationary_time,
@@ -541,9 +560,26 @@ func _tick_fire_avoidance(delta: float) -> bool:
 		if _fire_flee_target == Vector3.INF or global_position.distance_to(_fire_flee_target) < 0.35 \
 				or _stationary_time > 0.8:
 			_fire_flee_target = _best_fire_escape_target(nearest)
-	_move_toward(_fire_flee_target, maxf(speed * 1.6, 1.8), delta,
-		_fire_escape_target != Vector3.INF)
+	var move_speed := maxf(speed * 1.6, 1.8)
+	if _nav_grid != null and _fire_escape_target != Vector3.INF:
+		# 火场撤离要跨房间（舞台→后台），不能被本房间的巡逻边界夹住。
+		_follow_nav_path(_fire_flee_target, move_speed, delta, true)
+	else:
+		_move_toward(_fire_flee_target, move_speed, delta,
+			_fire_escape_target != Vector3.INF)
 	return true
+
+
+func apply_stun(seconds: float) -> void:
+	_stun_time = maxf(seconds, 0.0)
+	velocity = Vector3.ZERO
+	_faceless_fleeing = false
+	_faceless_hiding = false
+	_hide_hold = 0.0
+	_faceless_flee_target = Vector3.INF
+	_nav_path = PackedVector3Array()
+	_nav_path_goal = Vector3.INF
+	_set_state(STATE_PAUSE)
 
 
 func set_faceless_threat(point: Vector3, radius: float = -1.0) -> void:
@@ -607,7 +643,8 @@ func _tick_faceless_avoidance(delta: float) -> bool:
 
 
 ## 网格寻路；目标点被箱子占住时会吸附到最近可走格。
-func _follow_nav_path(goal: Vector3, move_speed: float, delta: float) -> void:
+func _follow_nav_path(goal: Vector3, move_speed: float, delta: float,
+		ignore_bounds: bool = false) -> void:
 	_nav_path_cooldown = maxf(_nav_path_cooldown - delta, 0.0)
 	if _nav_path.is_empty() or _nav_path_goal == Vector3.INF \
 			or _nav_path_goal.distance_to(goal) > 0.6 or _nav_path_cooldown <= 0.0:
@@ -616,15 +653,15 @@ func _follow_nav_path(goal: Vector3, move_speed: float, delta: float) -> void:
 		_nav_path_goal = goal
 		_nav_path_cooldown = 0.55
 	if _nav_path.is_empty():
-		_move_toward(goal, move_speed, delta)
+		_move_toward(goal, move_speed, delta, ignore_bounds)
 		return
 	while _nav_path_index < _nav_path.size() \
 			and global_position.distance_to(_nav_path[_nav_path_index]) < 0.30:
 		_nav_path_index += 1
 	if _nav_path_index >= _nav_path.size():
-		_move_toward(goal, move_speed, delta)
+		_move_toward(goal, move_speed, delta, ignore_bounds)
 		return
-	_move_toward(_nav_path[_nav_path_index], move_speed, delta)
+	_move_toward(_nav_path[_nav_path_index], move_speed, delta, ignore_bounds)
 
 
 ## 优先去场景里预设的盲区（箱子/柜子背面）。盲区不可走或没有时，退回
@@ -779,6 +816,7 @@ func _ensure_visual() -> void:
 	_body_mesh.position.y = 0.9
 	_body_mesh.material_override = _material(body_color)
 	_body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body_mesh.layers = 1 << (NPC_AVATAR_LAYER - 1)
 	_visual_root.add_child(_body_mesh)
 
 	_head_mesh = MeshInstance3D.new()
@@ -789,6 +827,7 @@ func _ensure_visual() -> void:
 	_head_mesh.position.y = 1.72
 	_head_mesh.material_override = _material(body_color.lightened(0.2))
 	_head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_head_mesh.layers = 1 << (NPC_AVATAR_LAYER - 1)
 	_visual_root.add_child(_head_mesh)
 
 	var label := Label3D.new()
@@ -813,6 +852,8 @@ func _ensure_visual() -> void:
 	_spotlight.spot_angle_attenuation = 1.0
 	_spotlight.shadow_enabled = true
 	_spotlight.shadow_bias = 0.02
+	# 不照 NPC 自身 avatar 层（第 3 层），否则眼位聚光会打亮自己的脸。
+	_spotlight.light_cull_mask = 0xFFFFFFFF & ~(1 << (NPC_AVATAR_LAYER - 1))
 	# 只要直接照射，不参与 GI/间接光。
 	if "light_indirect_energy" in _spotlight:
 		_spotlight.light_indirect_energy = 0.0
@@ -894,6 +935,7 @@ func _update_walk_animation(delta: float) -> void:
 		_visual_root.position = Vector3(0, bob, 0)
 	else:
 		_visual_root.position = _visual_root.position.lerp(Vector3.ZERO, clampf(delta * 8.0, 0.0, 1.0))
+	_update_avatar_animation(delta)
 
 
 ## 替换 primitive avatar（GLB 模型由 room_demo 加载）；视锥和名字标签保留。
@@ -907,11 +949,89 @@ func attach_avatar(avatar: Node3D) -> void:
 		_visual_root.add_child(avatar)
 	_avatar = avatar
 	AVATAR_LOADER.fit_in_parent(avatar, 1.72)
+	_set_avatar_layers(avatar)
 	_disable_shadow_casting(avatar)
+	_setup_avatar_skeleton(avatar)
 	if _body_mesh != null:
 		_body_mesh.visible = false
 	if _head_mesh != null:
 		_head_mesh.visible = false
+
+
+## Soyo 是 MMD 骨骼、鸡哥无骨骼；这里给有骨架的 NPC 加轻量 idle/walk 动作，
+## 不依赖 Mixamo（Mixamo 资产只重定向到了 Lumine 的 Bip001）。
+func _setup_avatar_skeleton(root: Node) -> void:
+	_avatar_skeleton = null
+	_bone_rest.clear()
+	_bone_leg_l = -1
+	_bone_leg_r = -1
+	_bone_knee_l = -1
+	_bone_knee_r = -1
+	_bone_arm_l = -1
+	_bone_arm_r = -1
+	_bone_spine = -1
+	# Soyo 有两个骨架：84 骨的 dress 和 223 骨的身体；选骨骼最多的那个，
+	# 否则会只动衣服骨架、找不到足/ひざ/上半身。
+	var best_bones := 0
+	for node in root.find_children("*", "Skeleton3D", true, false):
+		var candidate := node as Skeleton3D
+		if candidate.get_bone_count() > best_bones:
+			best_bones = candidate.get_bone_count()
+			_avatar_skeleton = candidate
+	if _avatar_skeleton == null:
+		return
+	_bone_leg_l = _find_bone(_avatar_skeleton, ["足.L", "Bip001 L Thigh", "LeftUpLeg"])
+	_bone_leg_r = _find_bone(_avatar_skeleton, ["足.R", "Bip001 R Thigh", "RightUpLeg"])
+	_bone_knee_l = _find_bone(_avatar_skeleton, ["ひざ.L", "Bip001 L Calf", "LeftLeg"])
+	_bone_knee_r = _find_bone(_avatar_skeleton, ["ひざ.R", "Bip001 R Calf", "RightLeg"])
+	_bone_arm_l = _find_bone(_avatar_skeleton, ["腕.L", "Bip001 L UpperArm", "LeftArm"])
+	_bone_arm_r = _find_bone(_avatar_skeleton, ["腕.R", "Bip001 R UpperArm", "RightArm"])
+	_bone_spine = _find_bone(_avatar_skeleton, ["上半身", "Bip001 Spine", "Spine"])
+	for index in [_bone_leg_l, _bone_leg_r, _bone_knee_l, _bone_knee_r,
+			_bone_arm_l, _bone_arm_r, _bone_spine]:
+		if index >= 0:
+			_bone_rest[index] = _avatar_skeleton.get_bone_pose_rotation(index)
+
+
+func _find_bone(skeleton: Skeleton3D, names: Array) -> int:
+	for bone_name in names:
+		var index := skeleton.find_bone(String(bone_name))
+		if index >= 0:
+			return index
+	return -1
+
+
+func _set_bone_offset(index: int, angle: float) -> void:
+	if _avatar_skeleton == null or index < 0:
+		return
+	var rest: Quaternion = _bone_rest.get(index,
+		_avatar_skeleton.get_bone_pose_rotation(index))
+	_avatar_skeleton.set_bone_pose_rotation(index, rest * Quaternion(Vector3.RIGHT, angle))
+
+
+func _update_avatar_animation(delta: float) -> void:
+	if _avatar_skeleton == null:
+		return
+	var horizontal := Vector2(velocity.x, velocity.z).length()
+	var ratio := clampf(horizontal / maxf(speed, 0.1), 0.0, 1.0)
+	if horizontal > 0.08:
+		_avatar_walk_phase += delta * (6.0 + horizontal * 2.0)
+	var swing := sin(_avatar_walk_phase) * deg_to_rad(17.0) * ratio
+	var idle := sin(_now * 1.8) * deg_to_rad(1.1)
+	_set_bone_offset(_bone_leg_l, swing)
+	_set_bone_offset(_bone_leg_r, -swing)
+	_set_bone_offset(_bone_knee_l, -maxf(0.0, sin(_avatar_walk_phase)) * deg_to_rad(24.0) * ratio)
+	_set_bone_offset(_bone_knee_r, -maxf(0.0, -sin(_avatar_walk_phase)) * deg_to_rad(24.0) * ratio)
+	_set_bone_offset(_bone_arm_l, -swing * 0.65 + idle * 0.4)
+	_set_bone_offset(_bone_arm_r, swing * 0.65 + idle * 0.4)
+	_set_bone_offset(_bone_spine, idle + absf(swing) * 0.08)
+
+
+func _set_avatar_layers(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).layers = 1 << (NPC_AVATAR_LAYER - 1)
+	for child in node.get_children():
+		_set_avatar_layers(child)
 
 
 ## avatar 的 GLB 网格也不投影，避免眼位 spotlight 被自身模型挡住。

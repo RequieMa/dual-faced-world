@@ -114,7 +114,9 @@ func _initialize() -> void:
 		bool(wiring_npc.get_state().get("faceless_fleeing", false)),
 		str(wiring_npc.get_state()))
 
-	# 玩家坐下看监控时，无面人不能冻结。
+	# 玩家坐下看监控时，无面人不能冻结；先把它从 NPC 身边放回远处巡逻位。
+	demo.faceless_patrol.global_position = Vector3(11.0, 0.0, -18.0)
+	demo.faceless_patrol.reset_patrol()
 	demo.player.seated = true
 	var seated_start: Vector3 = demo.faceless_patrol.global_position
 	for i in 10:
@@ -124,6 +126,98 @@ func _initialize() -> void:
 		"moved=%.2f" % seated_start.distance_to(demo.faceless_patrol.global_position))
 	demo.player.seated = false
 
+
+	# 无面人必须能袭击 NPC；NPC 被抓后短暂僵直。
+	var attack_npc = demo.npcs[0]
+	demo.faceless_patrol.reset_patrol()
+	var no_fire: Array[Vector3] = []
+	demo.faceless_patrol.set_fire_sources(no_fire)
+	demo.faceless_patrol.global_position = attack_npc.global_position + Vector3(0.0, 0.0, 0.5)
+	var caught_npcs: Array = []
+	demo.faceless_patrol.npc_caught.connect(func(npc) -> void: caught_npcs.append(npc))
+	demo.faceless_patrol.tick(0.1)
+	_check("无面人会袭击 NPC", caught_npcs.size() > 0, str(demo.faceless_patrol.get_state()))
+	_check("NPC 被无面人抓住后僵直",
+		bool(attack_npc.get_state().get("stunned", false)), str(attack_npc.get_state()))
+
+	# NPC 和 无面人都应该避开火区，往后台安全点跑。
+	var cautious_npc = demo.npcs[1]
+	cautious_npc.set_faceless_threat(Vector3.INF)
+	var npc_fire: Array[Vector3] = [cautious_npc.global_position + Vector3(1.0, 0.0, 0.0)]
+	cautious_npc.set_fire_sources(npc_fire)
+	cautious_npc.tick(0.2, [])
+	_check("NPC 会感知火焰并撤离",
+		bool(cautious_npc.get_state().get("fire_fleeing", false)),
+		str(cautious_npc.get_state()))
+	var safe_point: Vector3 = demo.FIRE_SAFE_BACKSTAGE
+	var fire_start_distance: float = cautious_npc.global_position.distance_to(safe_point)
+	for i in 12:
+		cautious_npc.tick(0.1, [])
+	_check("NPC 朝后台安全点移动",
+		cautious_npc.global_position.distance_to(safe_point) < fire_start_distance,
+		"before=%.1f after=%.1f" % [fire_start_distance,
+			cautious_npc.global_position.distance_to(safe_point)])
+
+	# 舞台 NPC 必须能穿过右侧门洞撤到后台，而不是被本房间巡逻边界夹住。
+	attack_npc.tick(3.2, [])
+	var stage_fire: Array[Vector3] = [attack_npc.global_position + Vector3(1.0, 0.0, 0.0)]
+	attack_npc.set_fire_sources(stage_fire)
+	attack_npc.set_fire_escape_target(safe_point)
+	attack_npc.tick(0.2, [])
+	_check("舞台 NPC 会感知火焰并撤离",
+		bool(attack_npc.get_state().get("fire_fleeing", false)),
+		str(attack_npc.get_state()))
+	var stage_start_distance: float = attack_npc.global_position.distance_to(safe_point)
+	for i in 20:
+		attack_npc.tick(0.1, [])
+	_check("舞台 NPC 朝后台安全点移动",
+		attack_npc.global_position.distance_to(safe_point) < stage_start_distance,
+		"before=%.1f after=%.1f" % [stage_start_distance,
+			attack_npc.global_position.distance_to(safe_point)])
+
+	demo.faceless_patrol.reset_patrol()
+	var faceless_fire: Array[Vector3] = [
+		demo.faceless_patrol.global_position + Vector3(1.0, 0.0, 0.0)]
+	demo.faceless_patrol.set_fire_sources(faceless_fire)
+	demo.faceless_patrol.set_fire_escape_target(safe_point)
+	demo.faceless_patrol.tick(0.1)
+	_check("无面人也会避开火焰",
+		bool(demo.faceless_patrol.get_state().get("fire_fleeing", false)),
+		str(demo.faceless_patrol.get_state()))
+
+	# NPC 视锥光不能照亮自己的 avatar。
+	var vision_spot := attack_npc.find_child("VisionSpot", true, false) as SpotLight3D
+	_check("NPC 视锥排除自身 avatar 层",
+		vision_spot != null and (vision_spot.light_cull_mask & (1 << 2)) == 0,
+		"" if vision_spot == null else str(vision_spot.light_cull_mask))
+	_check("NPC 身体/avatar 在独立视觉层",
+		attack_npc._body_mesh.layers == (1 << 2), str(attack_npc._body_mesh.layers))
+
+	# 飞鼠会因火区恐慌并离开原位置。
+	var squirrel = demo.squirrels[0]
+	var squirrel_fire: Array[Vector3] = [squirrel.global_position + Vector3(1.0, 0.0, 0.0)]
+	squirrel.set_fire_sources(squirrel_fire)
+	var squirrel_start: Vector3 = squirrel.global_position
+	squirrel.tick(0.2)
+	_check("飞鼠会躲避火焰区域", squirrel.is_panicking(),
+		str(squirrel.get_state()))
+	_check("飞鼠恐慌后离开原位",
+		squirrel.global_position.distance_to(squirrel_start) > 0.01,
+		str(squirrel.global_position))
+
+	# 动画检查：Soyo 有骨骼时应有程序化 idle/walk（Mixamo 只适配 Lumine）。
+	var animated_npc = demo.npcs[1]
+	if animated_npc._avatar_skeleton != null:
+		var skel: Skeleton3D = animated_npc._avatar_skeleton
+		var spine_index: int = animated_npc._bone_spine
+		var rest_rotation := skel.get_bone_pose_rotation(spine_index) if spine_index >= 0 else Quaternion.IDENTITY
+		animated_npc.tick(0.2, [])
+		var posed_rotation := skel.get_bone_pose_rotation(spine_index) if spine_index >= 0 else Quaternion.IDENTITY
+		_check("Soyo NPC 有程序化 idle/walk 骨骼动作",
+			spine_index >= 0 and posed_rotation != rest_rotation,
+			"spine=%d rest=%s posed=%s" % [spine_index, rest_rotation, posed_rotation])
+	else:
+		_check("无 Soyo 骨骼时动画安全跳过", true)
 	demo.queue_free()
 	_report()
 

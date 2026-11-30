@@ -58,11 +58,17 @@
   不会跑出 3.8m 就半路放弃；无面人走开 8 秒后恢复巡逻。
   无面人本身用 `move_and_collide` + 同一张网格走位，搜索圈缩小到
   内 0.8m / 中 1.7m / 外 3.0m，冲刺速度 2.1m/s，不再穿箱子直线滑行。
+  无面人会在**玩家和 NPC** 里选最近且视线可见的目标；NPC 躲到箱子后面时射线被挡，
+  就不会被选中。抓到 NPC 会触发 `npc_caught`，NPC 原地僵直 3 秒。
+  NPC 的视锥 Spotlight 排除了自身 avatar 层（第 3 层），场景灯/监控画面仍正常照亮。
+  Soyo 的 MMD 骨架有程序化 idle/walk（腿/膝/上臂/上半身）；鸡哥无骨骼，保留整体 bob。
 - **线索**：2 个，放在房间角落/家具后面；NPC 只有走到很近且看得到时才会顺手捡，
   大多数情况需要玩家用激光或截图把他们引过去。
 - **飞鼠**：舞台/后台各有 1 只（共 2 只），尺寸与钥匙/线索 primitive 的 0.34m 一致。
-  会在地面巡游、展开翼膜滑翔、贴墙攀爬；碰到线索会叼起，飞一段后在房间内换位置放下。
-  已经预留火焰敏感接口：火源进入警戒半径时飞鼠立即转向并加速逃离（`set_fire_sources`）。
+  会在地面巡游、展开翼膜滑翔、贴墙攀爬；碰到线索会叼起（叼取半径 0.9m），
+  飞 3–6 秒后在房间内换位置放下。
+  火焰敏感点覆盖 active + 烧过的红色格点；恐慌时选房间内离所有火点最远的角落，
+  不再按“最近火点反方向”乱跑。
 - **火焰**：主场景运行时不跑实时 GPU 求解器。视觉换成**离线烘焙的 flipbook**：
   64 帧 2048² 图集 + 每帧 8 个提取火光，运行时按 2D 火线的红色格点铺最多 32 张
   小火片（`state=1` 高火片、`state=2` 矮余烬火片），所以火焰 footprint 会跟着红线长。
@@ -70,6 +76,8 @@
   `fire_system.gd` 的玩法层负责。起火点在**舞台左后角** `(-17, 0.18, -26.5)`；
   2D 火线的点燃率和模拟步长都调慢（12 秒只烧开一小片，约旧版 60% 速度），
   最大半径 20m 仍可在后期威胁 C1/C2 机位。
+  火焰靠近时，两个 NPC 和无面人都会用网格 A* 穿过舞台右侧门洞撤到后台安全点
+  `(10, 0, -23.5)`；NPC 的撤离会忽略本房间巡逻边界，确保能跨房间。
   实时 GPU 参考版本仍保留在 `scenes/demo_fire_reference.tscn`（需要较强 GPU），
   轻量对照版本在 `scenes/demo_fire.tscn`。
 - **防火**：控制室和后台各有水桶，后台道具堆旁有湿被子。靠近按 `E`：水桶给 5 秒防护，
@@ -120,7 +128,7 @@ godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
 godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
-godot --headless --path . --script tests/test_room_hide_nav.gd # 24 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd # 36 checks
 godot --headless --path . --script tests/run_all.gd           # 36 suites
 ```
 

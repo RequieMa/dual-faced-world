@@ -115,7 +115,7 @@ func get_fire_points() -> Array[Vector3]:
 	var points: Array[Vector3] = [SOURCE + Vector3(0, 0.35, 0)]
 	for z in SPREAD_GRID.y:
 		for x in SPREAD_GRID.x:
-			if _spread_state[z * SPREAD_GRID.x + x] != 1:
+			if _spread_state[z * SPREAD_GRID.x + x] == 0:
 				continue
 			points.append(_spread_world(x, z) + Vector3(0, 0.35, 0))
 			if points.size() >= 24:
