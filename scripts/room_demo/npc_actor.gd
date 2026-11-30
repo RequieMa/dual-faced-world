@@ -25,6 +25,8 @@ const ARRIVE_EPSILON := 0.08
 const AUTO_SEEK_RADIUS := 2.0
 const FIRE_AVOID_RADIUS := 4.2
 const FACELESS_THREAT_RADIUS := 4.0
+const HIDE_HOLD_SECONDS := 8.0
+const HIDE_RELEASE_RADIUS_MULT := 2.0
 const WALL_CLEARANCE := 1.2
 const MAX_STATIONARY_SECONDS := 5.0
 const NPC_ACCEL := 5.0
@@ -65,6 +67,7 @@ var _faceless_threat_radius := FACELESS_THREAT_RADIUS
 var _faceless_flee_target := Vector3.INF
 var _faceless_fleeing := false
 var _faceless_hiding := false
+var _hide_hold := 0.0
 var _faceless_escape_index := 0
 var _hide_spots: Array[Vector3] = []
 var _nav_grid = null
@@ -459,7 +462,15 @@ func _move_toward(point: Vector3, move_speed: float, delta: float,
 	velocity.x = move_toward(velocity.x, direction.x * move_speed, NPC_ACCEL * delta)
 	velocity.z = move_toward(velocity.z, direction.z * move_speed, NPC_ACCEL * delta)
 	var before := global_position
-	move_and_slide()
+	# 和 faceless 一样用显式 delta 的 move_and_collide：测试/低帧率下不会
+	# 因为物理 tick 没推进而原地不动，同时仍然会被墙/家具挡住。
+	velocity.y = 0.0
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	var collision := move_and_collide(motion)
+	if collision != null:
+		var remainder := collision.get_remainder().slide(collision.get_normal())
+		if remainder.length_squared() > 0.000001:
+			move_and_collide(remainder)
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
 	if moved < 0.0001:
 		velocity = Vector3.ZERO
@@ -542,6 +553,7 @@ func set_faceless_threat(point: Vector3, radius: float = -1.0) -> void:
 	if point == Vector3.INF:
 		_faceless_fleeing = false
 		_faceless_hiding = false
+		_hide_hold = 0.0
 		_faceless_flee_target = Vector3.INF
 		_nav_path = PackedVector3Array()
 		_nav_path_goal = Vector3.INF
@@ -551,20 +563,29 @@ func _tick_faceless_avoidance(delta: float) -> bool:
 	if _faceless_threat == Vector3.INF:
 		_faceless_fleeing = false
 		_faceless_hiding = false
+		_hide_hold = 0.0
 		return false
 	var distance := global_position.distance_to(_faceless_threat)
-	if distance > _faceless_threat_radius:
-		_faceless_fleeing = false
-		_faceless_hiding = false
-		_faceless_flee_target = Vector3.INF
-		_nav_path = PackedVector3Array()
-		_nav_path_goal = Vector3.INF
+	if not _faceless_fleeing and not _faceless_hiding \
+			and distance > _faceless_threat_radius:
 		return false
+	# 一旦开始躲，就必须跑到盲区；不能刚跑出 3.8m 圈就停在中途。
 	_faceless_fleeing = true
-	# 已经在盲区里就停下来，不再围着自己转圈；无面人走开后再恢复巡逻。
 	if _faceless_hiding:
 		if _faceless_flee_target != Vector3.INF \
-				and global_position.distance_to(_faceless_flee_target) < 0.45:
+				and global_position.distance_to(_faceless_flee_target) < 0.5:
+			# 无面人还在附近就继续藏着；走远后计时释放，避免永远躲着。
+			if distance > _faceless_threat_radius * HIDE_RELEASE_RADIUS_MULT:
+				_hide_hold = maxf(_hide_hold - delta, 0.0)
+				if _hide_hold <= 0.0:
+					_faceless_fleeing = false
+					_faceless_hiding = false
+					_faceless_flee_target = Vector3.INF
+					_nav_path = PackedVector3Array()
+					_nav_path_goal = Vector3.INF
+					return false
+			else:
+				_hide_hold = HIDE_HOLD_SECONDS
 			_decelerate(delta)
 			return true
 		_faceless_hiding = false
@@ -580,6 +601,7 @@ func _tick_faceless_avoidance(delta: float) -> bool:
 		_move_toward(_faceless_flee_target, move_speed, delta)
 	if global_position.distance_to(_faceless_flee_target) < 0.45:
 		_faceless_hiding = true
+		_hide_hold = HIDE_HOLD_SECONDS
 		_decelerate(delta)
 	return true
 

@@ -31,8 +31,8 @@
 ## 3. 内容与数值（Scope 缩小版）
 
 - **房间**：1 个 16×12m、净高 3.4m 的控制室 + 原型地图上的舞台/后台/侧门观察区。
-  舞台扩大到约 13×14m、净高 4.6m，后台约 10×8m，中间是 1.5m 宽的连接通道；
-  后台前墙经短通道连接侧门小房间。
+  舞台约 18×17m、净高 6.4m；后台从 10×8m 扩到 **15×12m**，中间是 1.5m 宽的连接通道；
+  后台前墙经短通道连接侧门小房间。无面人起点在后台深处，玩家坐下时它仍会继续巡逻。
   观察区有舞台地台/幕布/大熊、后台道具堆盲区、地毯、沙发、书架、柜子、花箱和墙板。
   控制室（玩家所在房间）不在这张原型图上，位置保持独立。
 - **椅子 / 屏幕**：椅子放在监控屏正前方约 1.7m，椅背朝门，坐下后正对屏幕；坐姿视高 1.36m。
@@ -50,11 +50,12 @@
   连续跑空 3 次后会暂时忽略信号。`cautious`（谨慎）走得慢、视锥较宽，会顺着激光过去
   并仔细翻找，不会因为跑空而忽略信号。两人都会在无指令时自己巡逻/四处张望。
   移动速度已下调（莽撞约 1.65m/s、谨慎约 0.6m/s、玩家约 2.2m/s）；NPC 改用
-  `CharacterBody3D + move_and_slide`，会被墙体和家具挡住，不再穿墙。
+  `CharacterBody3D + move_and_collide`（显式 delta），会被墙体和家具挡住，不再穿墙。
   每个 NPC 只在自己的房间安全内圈巡逻（离墙至少 1.2m），原地不动超过 5 秒会强制换目标；
   火焰进入 4.2m 警戒圈时切换到避火逃跑，不再长时间面壁。
   无面人进入 3.8m 威胁圈时，两人会用 **网格 A\*** 寻路到最近的家具背面盲区
-  （舞台侧 CrateA/柜子后、后台道具堆旁），到达后停下；无面人走开再恢复巡逻。
+  （舞台侧 CrateA/柜子后、后台道具堆后 2.4m 的空地），一旦出发就跑到盲区再停下，
+  不会跑出 3.8m 就半路放弃；无面人走开 8 秒后恢复巡逻。
   无面人本身用 `move_and_collide` + 同一张网格走位，搜索圈缩小到
   内 0.8m / 中 1.7m / 外 3.0m，冲刺速度 2.1m/s，不再穿箱子直线滑行。
 - **线索**：2 个，放在房间角落/家具后面；NPC 只有走到很近且看得到时才会顺手捡，
@@ -119,7 +120,7 @@ godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
 godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
-godot --headless --path . --script tests/test_room_hide_nav.gd # 20 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd # 24 checks
 godot --headless --path . --script tests/run_all.gd           # 36 suites
 ```
 

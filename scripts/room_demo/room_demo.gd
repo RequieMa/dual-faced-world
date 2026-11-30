@@ -57,7 +57,7 @@ const LASER_BEAM_LIFETIME := 0.45
 const CAMERA_DEFS: Array[Dictionary] = [
 	{"id": "C1", "view": "舞台全景", "pos": Vector3(-2.4, 5.7, -14.6), "look": Vector3(-12.0, 0.80, -24.0), "room": "A"},
 	{"id": "C2", "view": "舞台横移", "pos": Vector3(-2.5, 5.5, -21.0), "look": Vector3(-15.0, 0.80, -22.0), "room": "A"},
-	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 2.6, -15.2), "look": Vector3(7.0, 0.80, -21.0), "room": "B"},
+	{"id": "C3", "view": "后台主视角", "pos": Vector3(0.7, 2.6, -15.2), "look": Vector3(9.0, 0.80, -22.0), "room": "B"},
 	{"id": "C4", "view": "侧门", "pos": Vector3(7.0, 1.9, -12.6), "look": Vector3(7.0, 1.1, -10.3), "room": "B"},
 ]
 
@@ -68,12 +68,12 @@ const CLUE_DEFS: Array[Dictionary] = [
 ]
 const STAGE_CLUE_MIN := Vector3(-13.6, 0.38, -26.0)
 const STAGE_CLUE_MAX := Vector3(-3.0, 0.38, -14.2)
-const BACKSTAGE_CLUE_MIN := Vector3(1.2, 0.38, -21.0)
-const BACKSTAGE_CLUE_MAX := Vector3(8.8, 0.38, -15.2)
+const BACKSTAGE_CLUE_MIN := Vector3(1.2, 0.38, -25.0)
+const BACKSTAGE_CLUE_MAX := Vector3(13.8, 0.38, -15.2)
 const CLUE_FIRE_CLEARANCE := 3.0
 const FIRE_SOURCE_POS := Vector3(-17.0, 0.0, -26.5)
 const NAV_MIN := Vector3(-19.5, 0.0, -29.0)
-const NAV_MAX := Vector3(9.2, 0.0, -13.2)
+const NAV_MAX := Vector3(14.2, 0.0, -13.2)
 ## 无面人靠近时 NPC 会跑去这些“家具背面”的盲区；点位在 NPC 的
 ## 导航边界内，且不能被箱子/柜子占住（启动时用 nav_grid 校验）。
 const STAGE_HIDE_SPOTS := [
@@ -81,8 +81,8 @@ const STAGE_HIDE_SPOTS := [
 	Vector3(-13.8, 0.0, -16.4),
 ]
 const BACKSTAGE_HIDE_SPOTS := [
-	Vector3(5.8, 0.0, -20.7),
-	Vector3(8.0, 0.0, -17.4),
+	Vector3(7.6, 0.0, -23.6),
+	Vector3(12.5, 0.0, -23.6),
 ]
 
 var player: CharacterBody3D = null
@@ -183,8 +183,8 @@ func tick(delta: float) -> void:
 	for squirrel in squirrels:
 		if is_instance_valid(squirrel):
 			squirrel.tick(npc_delta)
-	if faceless_patrol != null and is_instance_valid(faceless_patrol) \
-			and player != null and not player.seated:
+	if faceless_patrol != null and is_instance_valid(faceless_patrol) and player != null:
+		# 玩家坐在控制室时无面人仍然要巡逻；不能因为坐下就冻结整个观察区。
 		faceless_patrol.tick(npc_delta)
 	if fire_system != null:
 		fire_system.tick(delta)
@@ -721,6 +721,8 @@ func _build_environment() -> void:
 	# 观察房间刻意更暗，NPC 主要靠自己的视锥/顶灯看局部。
 	_add_omni(Vector3(-6, 2.75, -18), Color(1.0, 0.65, 0.38), 0.8, 9.0)
 	_add_omni(Vector3(4.5, 2.75, -18), Color(0.82, 0.88, 1.0), 0.8, 9.0)
+	# 后台扩大到 15×12 后补一盏背光，避免后半间全黑。
+	_add_omni(Vector3(11.0, 2.75, -20.5), Color(0.78, 0.85, 1.0), 0.75, 10.0)
 	_add_omni(Vector3(5.75, 2.55, -11.5), Color(0.9, 0.82, 0.68), 0.55, 6.0)
 
 
@@ -858,17 +860,17 @@ func _build_observation_rooms() -> void:
 	_add_box(_world, "StageRightBack", Vector3(0.16, 6.4, 11), Vector3(-2, 3.2, -24.5), wall)
 	_add_box(_world, "StageRightFront", Vector3(0.16, 6.4, 4), Vector3(-2, 3.2, -15), wall)
 
-	# 后台：x[-0.5,9.5], z[-22,-14]
-	_add_box(_world, "RoomBFloor", Vector3(10, 0.12, 8), Vector3(4.5, -0.06, -18), floor)
-	_add_box(_world, "RoomBCeiling", Vector3(10, 0.12, 8), Vector3(4.5, 3.06, -18), ceiling)
-	_add_box(_world, "RoomBBack", Vector3(10, 3, 0.16), Vector3(4.5, 1.5, -22), wall)
-	_add_box(_world, "RoomBSide", Vector3(0.16, 3, 8), Vector3(9.5, 1.5, -18), wall)
+	# 后台：x[-0.5,14.5], z[-26,-14]，15×12m；给 NPC/无面人留出巡逻和盲区空间。
+	_add_box(_world, "RoomBFloor", Vector3(15, 0.12, 12), Vector3(7, -0.06, -20), floor)
+	_add_box(_world, "RoomBCeiling", Vector3(15, 0.12, 12), Vector3(7, 3.06, -20), ceiling)
+	_add_box(_world, "RoomBBack", Vector3(15, 3, 0.16), Vector3(7, 1.5, -26), wall)
+	_add_box(_world, "RoomBSide", Vector3(0.16, 3, 12), Vector3(14.5, 1.5, -20), wall)
 	# 后台左墙开门洞，接舞台
-	_add_box(_world, "BackstageLeftBack", Vector3(0.16, 3, 3), Vector3(-0.5, 1.5, -20.5), wall)
+	_add_box(_world, "BackstageLeftBack", Vector3(0.16, 3, 7), Vector3(-0.5, 1.5, -22.5), wall)
 	_add_box(_world, "BackstageLeftFront", Vector3(0.16, 3, 3), Vector3(-0.5, 1.5, -15.5), wall)
 	# 后台前墙：中间留侧门通道 x[5,6.5]
 	_add_box(_world, "RoomBFrontL", Vector3(5.5, 3, 0.16), Vector3(2.25, 1.5, -14), wall)
-	_add_box(_world, "RoomBFrontR", Vector3(3, 3, 0.16), Vector3(8, 1.5, -14), wall)
+	_add_box(_world, "RoomBFrontR", Vector3(8, 3, 0.16), Vector3(10.5, 1.5, -14), wall)
 
 	# 两个房间之间的窄通道 x[-2,-0.5], z[-19,-17]
 	_add_box(_world, "RoomConnectorFloor", Vector3(1.5, 0.12, 2), Vector3(-1.25, -0.06, -18), floor)
@@ -894,8 +896,8 @@ func _build_observation_rooms() -> void:
 		Color(0.35, 0.22, 0.18))
 	_add_label3d(_world, "侧门", Vector3(5.75, 2.85, -10.15), 28, Color(0.9, 0.55, 0.4))
 	_add_label3d(_world, "舞台", Vector3(-6, 2.92, -21.7), 34, Color(0.95, 0.6, 0.35))
-	_add_label3d(_world, "后台", Vector3(4.5, 2.92, -21.7), 34, Color(0.8, 0.85, 1.0))
-	_add_label3d(_world, "道具堆 · 盲区", Vector3(7.4, 2.55, -20.6), 22, Color(0.7, 0.78, 0.9))
+	_add_label3d(_world, "后台", Vector3(7, 2.92, -25.6), 34, Color(0.8, 0.85, 1.0))
+	_add_label3d(_world, "道具堆 · 盲区", Vector3(9.8, 2.55, -23.4), 22, Color(0.7, 0.78, 0.9))
 
 	# 控制室 → 舞台的检修通道。
 	_add_box(_world, "AccessCorridorFloor", Vector3(1.5, 0.12, 7),
@@ -954,6 +956,8 @@ func _build_observation_rooms() -> void:
 		Color(0.24, 0.21, 0.18))
 	_add_box(_world, "PropCrate3", Vector3(0.8, 1.5, 0.8), Vector3(8.6, 0.75, -20.4),
 		Color(0.2, 0.2, 0.24))
+	_add_box(_world, "PropCrate4", Vector3(1.4, 1.2, 1.2), Vector3(12.5, 0.6, -21.0),
+		Color(0.26, 0.23, 0.2))
 
 	# 挡线索/增加遮挡的家具（保留测试使用的 A/B 命名）。
 	_add_box(_world, "CrateA", Vector3(1.3, 1.0, 1.3), Vector3(-8.2, 0.5, -20.2), Color(0.28, 0.25, 0.22))
@@ -962,12 +966,12 @@ func _build_observation_rooms() -> void:
 
 	for room in ["A", "B"]:
 		var is_stage: bool = room == "A"
-		var center_x := -11.0 if is_stage else 4.5
+		var center_x := -11.0 if is_stage else 7.0
 		var side := -1.0 if is_stage else 1.0
-		_add_box(_world, "Rug" + room, Vector3(13.0 if is_stage else 7.0, 0.02, 11.0),
+		_add_box(_world, "Rug" + room, Vector3(13.0 if is_stage else 11.0, 0.02, 11.0),
 			Vector3(center_x, 0.01, -20.0), Color(0.18, 0.17, 0.22), false)
 		_add_box(_world, "Shelf" + room, Vector3(0.6, 2.2, 4.0),
-			Vector3(center_x + side * (5.6 if is_stage else 4.4), 1.1, -18.0),
+			Vector3(center_x + side * (5.6 if is_stage else 6.5), 1.1, -18.0),
 			Color(0.3, 0.25, 0.2))
 		_add_box(_world, "Sofa" + room, Vector3(2.8, 0.8, 1.0),
 			Vector3(center_x + side * 2.8, 0.4, -15.2), Color(0.22, 0.27, 0.34))
@@ -978,7 +982,7 @@ func _build_observation_rooms() -> void:
 			Vector3(center_x - side * (5.6 if is_stage else 4.6), 0.35, -14.0),
 			Color(0.16, 0.28, 0.22))
 		_add_box(_world, "RoomPanel" + room, Vector3(0.04, 1.8, 7.0),
-			Vector3(center_x + side * ((6.42 if is_stage else 4.92)), 1.8, -20.0),
+			Vector3(center_x + side * (6.42 if is_stage else 7.42), 1.8, -20.0),
 			Color(0.3, 0.33, 0.4), false)
 
 
@@ -994,8 +998,8 @@ func _build_navigation_region() -> void:
 	nav.vertices = PackedVector3Array([
 		Vector3(-19.0, 0, -29.0), Vector3(-2.0, 0, -29.0),
 		Vector3(-2.0, 0, -14.0), Vector3(-19.0, 0, -14.0),
-		Vector3(-0.5, 0, -21.5), Vector3(9.2, 0, -21.5),
-		Vector3(9.2, 0, -14.5), Vector3(-0.5, 0, -14.5),
+		Vector3(-0.5, 0, -25.8), Vector3(14.2, 0, -25.8),
+		Vector3(14.2, 0, -14.5), Vector3(-0.5, 0, -14.5),
 		Vector3(-2.0, 0, -18.8), Vector3(-0.5, 0, -18.8),
 		Vector3(-0.5, 0, -17.2), Vector3(-2.0, 0, -17.2),
 	])
@@ -1170,8 +1174,8 @@ func _build_squirrels() -> void:
 	var defs := [
 		{"name": "SquirrelStage", "min": Vector3(-19.0, 0, -29.0),
 			"max": Vector3(-3.0, 5.2, -14.2), "seed": 11},
-		{"name": "SquirrelBackstage", "min": Vector3(-0.2, 0, -21.2),
-			"max": Vector3(9.2, 2.7, -14.4), "seed": 23},
+		{"name": "SquirrelBackstage", "min": Vector3(-0.2, 0, -25.5),
+			"max": Vector3(14.0, 2.7, -14.4), "seed": 23},
 	]
 	for def in defs:
 		var squirrel := SQUIRREL_SCRIPT.new()
@@ -1465,9 +1469,9 @@ func _build_npcs() -> void:
 		Vector3(-11.0, 0, -21.5),
 	]
 	var backstage_waypoints := [
-		Vector3(1.2, 0, -20.0), Vector3(8.2, 0, -20.0),
-		Vector3(1.2, 0, -15.2), Vector3(8.2, 0, -15.2),
-		Vector3(5.0, 0, -18.0),
+		Vector3(2.0, 0, -20.0), Vector3(12.0, 0, -20.0),
+		Vector3(2.0, 0, -16.0), Vector3(12.0, 0, -16.0),
+		Vector3(7.0, 0, -22.0), Vector3(7.0, 0, -18.0),
 	]
 	var reckless = NPC_SCRIPT.new()
 	reckless.name = "NpcReckless"
@@ -1485,9 +1489,9 @@ func _build_npcs() -> void:
 	npcs.append(reckless)
 	var cautious = NPC_SCRIPT.new()
 	cautious.name = "NpcCautious"
-	cautious.configure("cautious", "cautious", Vector3(5.5, 0, -18.5), backstage_waypoints)
+	cautious.configure("cautious", "cautious", Vector3(6.0, 0, -18.5), backstage_waypoints)
 	_world.add_child(cautious)
-	cautious.set_navigation_bounds(Vector3(-0.5, 0, -22), Vector3(9.5, 0, -14))
+	cautious.set_navigation_bounds(Vector3(-0.5, 0, -26), Vector3(14.5, 0, -14))
 	cautious.set_nav_grid(nav_grid)
 	cautious.set_hide_spots(BACKSTAGE_HIDE_SPOTS)
 	cautious.clue_collected.connect(_on_clue_collected)
@@ -1502,15 +1506,15 @@ func _build_faceless_patrol() -> void:
 	faceless_patrol.name = "FacelessPatrol"
 	_world.add_child(faceless_patrol)
 	var patrol_points := [
-		Vector3(6.0, 0, -16.0), Vector3(2.0, 0, -18.0),
-		Vector3(-1.0, 0, -18.0), Vector3(-4.0, 0, -18.0),
-		Vector3(-7.0, 0, -21.0), Vector3(-14.0, 0, -26.0),
-		Vector3(-17.0, 0, -20.0), Vector3(-15.0, 0, -15.0),
-		Vector3(-8.0, 0, -16.0), Vector3(-2.5, 0, -18.0),
-		Vector3(2.0, 0, -18.0), Vector3(6.0, 0, -20.0),
-		Vector3(8.0, 0, -17.0),
+		Vector3(11.0, 0, -18.0), Vector3(12.5, 0, -17.0),
+		Vector3(8.0, 0, -16.0), Vector3(6.0, 0, -21.0),
+		Vector3(2.0, 0, -18.0), Vector3(-1.0, 0, -18.0),
+		Vector3(-4.0, 0, -18.0), Vector3(-7.0, 0, -21.0),
+		Vector3(-14.0, 0, -26.0), Vector3(-17.0, 0, -20.0),
+		Vector3(-15.0, 0, -15.0), Vector3(-8.0, 0, -16.0),
+		Vector3(-2.5, 0, -18.0), Vector3(6.0, 0, -20.0),
 	]
-	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(9.2, 0, -13.2))
+	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(14.2, 0, -13.2))
 	faceless_patrol.set_nav_grid(nav_grid)
 	faceless_patrol.setup(patrol_points, player)
 	faceless_patrol.player_caught.connect(_on_faceless_caught)

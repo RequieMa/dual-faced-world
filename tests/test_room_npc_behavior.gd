@@ -130,8 +130,9 @@ func _initialize() -> void:
 
 	var threat_npc = load(NPC_SCRIPT).new()
 	root.add_child(threat_npc)
-	threat_npc.configure("npc_threat", "reckless", Vector3(0, 0, 0), [Vector3(0, 0, 0)])
-	threat_npc.set_faceless_threat(Vector3(1.0, 0, 0))
+	# 远离主场景/测试墙，避免出生点叠在控制室家具里。
+	threat_npc.configure("npc_threat", "reckless", Vector3(30, 0, 30), [Vector3(30, 0, 30)])
+	threat_npc.set_faceless_threat(Vector3(31.0, 0, 30.0))
 	var threat_start: Vector3 = threat_npc.global_position
 	threat_npc.tick(0.2, [])
 	_check("NPC 会感知无面人并进入躲避",

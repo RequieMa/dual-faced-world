@@ -19,6 +19,16 @@ func _initialize() -> void:
 		demo.FIRE_SOURCE_POS.distance_to(Vector3(fire.SOURCE.x, 0.0, fire.SOURCE.z)) < 0.01,
 		"%s vs %s" % [demo.FIRE_SOURCE_POS, fire.SOURCE])
 
+	var backstage_floor := demo.find_child("RoomBFloor", true, false) as MeshInstance3D
+	var backstage_mesh := backstage_floor.mesh as BoxMesh if backstage_floor != null else null
+	_check("后台房间扩大到至少 14×11m",
+		backstage_mesh != null and backstage_mesh.size.x >= 14.0 and backstage_mesh.size.z >= 11.0,
+		"" if backstage_mesh == null else str(backstage_mesh.size))
+	var faceless_spawn: Vector3 = demo.faceless_patrol.global_position
+	_check("无面人起点在放大后的后台内",
+		faceless_spawn.x > 9.0 and faceless_spawn.z < -14.0 and faceless_spawn.z > -26.0,
+		str(faceless_spawn))
+
 	var rings: Array = demo.faceless_patrol.get_ring_radii()
 	_check("无面人搜索圈缩小到外圈 3m 左右",
 		float(rings[2]) <= 3.2, str(rings))
@@ -95,6 +105,24 @@ func _initialize() -> void:
 	_check("无面人会实际巡逻移动",
 		faceless_start.distance_to(demo.faceless_patrol.global_position) > 0.3,
 		"moved=%.2f" % faceless_start.distance_to(demo.faceless_patrol.global_position))
+
+	# 主循环必须把无面人位置传给 NPC（而不是只有测试里手动传）。
+	var wiring_npc = demo.npcs[1]
+	demo.faceless_patrol.global_position = wiring_npc.global_position + Vector3(0.0, 0.0, 2.0)
+	demo.tick(0.2)
+	_check("主循环会自动让 NPC 躲避无面人",
+		bool(wiring_npc.get_state().get("faceless_fleeing", false)),
+		str(wiring_npc.get_state()))
+
+	# 玩家坐下看监控时，无面人不能冻结。
+	demo.player.seated = true
+	var seated_start: Vector3 = demo.faceless_patrol.global_position
+	for i in 10:
+		demo.tick(0.1)
+	_check("玩家坐下时无面人仍会巡逻",
+		seated_start.distance_to(demo.faceless_patrol.global_position) > 0.2,
+		"moved=%.2f" % seated_start.distance_to(demo.faceless_patrol.global_position))
+	demo.player.seated = false
 
 	demo.queue_free()
 	_report()

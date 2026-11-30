@@ -25,6 +25,11 @@ func _initialize() -> void:
 		stage_net_height = ceiling.position.y - ceiling_mesh.size.y * 0.5
 	_check("舞台净高 ≥ 6m（真实舞台高空间）", stage_net_height >= 6.0,
 		"height=%.2f" % stage_net_height)
+	var backstage := demo.find_child("RoomBFloor", true, false) as MeshInstance3D
+	var backstage_mesh := backstage.mesh as BoxMesh if backstage != null else null
+	_check("后台地面 ≥ 14m × 11m",
+		backstage_mesh != null and backstage_mesh.size.x >= 14.0 and backstage_mesh.size.z >= 11.0,
+		"" if backstage_mesh == null else str(backstage_mesh.size))
 	var platform := demo.find_child("StagePlatform", true, false) as MeshInstance3D
 	var platform_mesh := platform.mesh as BoxMesh if platform != null else null
 	_check("舞台地台 ≥ 14m × 10m",

@@ -289,10 +289,12 @@ func _run_scene_tests() -> void:
 		and demo.player._body_mesh.layers == 2)
 	_check("玩家移动速度已调低", demo.player.WALK_SPEED <= 2.6)
 	var wall_npc = demo.npcs[0]
-	wall_npc.global_position = Vector3(-7.5, 0.0, -18.0)
-	wall_npc.receive_signal(Vector3(-15.0, 0.0, -18.0))
-	wall_npc.tick(2.0, [])
-	_check("NPC 被墙挡住，不会穿墙", wall_npc.global_position.x > -9.0,
+	# ShelfA 在 z[-20,-16]、x[-16.9,-16.3]；把 NPC 放在它前面往墙后走。
+	wall_npc.global_position = Vector3(-15.2, 0.0, -18.0)
+	wall_npc.receive_signal(Vector3(-17.0, 0.0, -18.0))
+	for i in 8:
+		wall_npc.tick(0.1, [])
+	_check("NPC 被家具挡住，不会穿墙", wall_npc.global_position.x > -16.3,
 		str(wall_npc.global_position))
 	var loader = load(AVATAR_LOADER)
 	_check("模型文件缺失时 avatar loader 安全返回 null",
