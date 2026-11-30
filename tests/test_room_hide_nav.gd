@@ -213,7 +213,7 @@ func _initialize() -> void:
 		var rest_rotation := skel.get_bone_pose_rotation(spine_index) if spine_index >= 0 else Quaternion.IDENTITY
 		animated_npc.tick(0.2, [])
 		var posed_rotation := skel.get_bone_pose_rotation(spine_index) if spine_index >= 0 else Quaternion.IDENTITY
-		_check("Soyo NPC 有程序化 idle/walk 骨骼动作",
+		_check("Soyo NPC 有人形 idle/walk 骨骼动作",
 			spine_index >= 0 and posed_rotation != rest_rotation,
 			"spine=%d rest=%s posed=%s" % [spine_index, rest_rotation, posed_rotation])
 	else:

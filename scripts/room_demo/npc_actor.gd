@@ -110,6 +110,7 @@ var _bone_arm_l := -1
 var _bone_arm_r := -1
 var _bone_spine := -1
 var _avatar_walk_phase := 0.0
+var _humanoid_rig: Node = null
 
 var _signal_search_time := 1.2
 var _waste_limit := 3
@@ -1010,6 +1011,13 @@ func _set_bone_offset(index: int, angle: float) -> void:
 
 
 func _update_avatar_animation(delta: float) -> void:
+	if _humanoid_rig != null and _humanoid_rig.is_bound():
+		var horizontal := Vector2(velocity.x, velocity.z).length()
+		var walking := horizontal > 0.08
+		var anim := "walk_forward" if walking else "idle_standing"
+		var speed_scale := clampf(horizontal / 1.2, 0.65, 1.25) if walking else 1.0
+		_humanoid_rig.drive(anim, delta, speed_scale)
+		return
 	if _avatar_skeleton == null:
 		return
 	var horizontal := Vector2(velocity.x, velocity.z).length()
@@ -1025,6 +1033,13 @@ func _update_avatar_animation(delta: float) -> void:
 	_set_bone_offset(_bone_arm_l, -swing * 0.65 + idle * 0.4)
 	_set_bone_offset(_bone_arm_r, swing * 0.65 + idle * 0.4)
 	_set_bone_offset(_bone_spine, idle + absf(swing) * 0.08)
+
+
+func attach_humanoid_rig(rig: Node) -> void:
+	if rig == null or _avatar_skeleton == null:
+		return
+	if rig.bind_target(_avatar_skeleton):
+		_humanoid_rig = rig
 
 
 func _set_avatar_layers(node: Node) -> void:

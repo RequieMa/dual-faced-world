@@ -36,16 +36,17 @@ godot --path . --scene scenes/demo_animation.tscn
 
 ## Room demo 的 NPC 动画
 
-`demo_animation` 的 Mixamo 库只重定向到了 **Lumine（Bip001）**，不是通用资产：
+`demo_animation` 的 Mixamo 库只重定向到了 **Lumine（Bip001）**，不是通用资产。
+room demo 通过 `humanoid_bone_map.gd` 把 Soyo 的 MMD 骨骼和 Bip001 都映射到
+`SkeletonProfileHumanoid` 槽位，再由 `humanoid_rig.gd` 把 Mixamo 的
+`idle_standing` / `walk_forward` 实时重定向到 Soyo 的 223 骨身体骨架。
 
-- 谨慎 NPC 用的是 MMD 骨骼 Soyo（223 骨身体 + 84 骨 dress），骨骼名是
-  `足.L`、`ひざ.L`、`腕.L`、`上半身` 等，和 Bip001 不兼容；
-- 莽撞 NPC 是鸡哥静态 FBX，没有骨架。
-
-所以 room demo 里没有直接播放 Mixamo 动作，而是在 `npc_actor.gd` 里给有骨架的 NPC
-加了轻量程序化 idle/walk：走路时腿/膝/上臂反相摆动，停下时上半身呼吸、手臂轻微晃动。
-鸡哥没有骨骼，只保留视觉根节点的上下 bob。要上 Mixamo 动作，需要先做 Bip001→MMD 的
-骨骼重定向，不能直接把 `lumine_mixamo_animations.glb` 挂上去。
+- 完整的 Bip001 → MMD 映射、重定向公式、源资产抽取和新增模型步骤见
+  [`docs/HUMANOID_RETARGET.md`](HUMANOID_RETARGET.md)。
+- 莽撞 NPC 是鸡哥静态 FBX，没有骨架，仍保留视觉根节点的上下 bob。
+- 完整 Mixamo GLB 含网格/贴图，运行时加载太慢；用
+  `tools/extract_humanoid_source.gd` 抽出 362KB 的纯骨架/动作 `.res`，本地生成、不提交。
+- 源资产缺失时自动回退到原有的程序化 idle/walk。
 
 ## 说明
 

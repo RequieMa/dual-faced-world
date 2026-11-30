@@ -23,6 +23,7 @@ const FACELESS_SCRIPT := preload("res://scripts/room_demo/faceless_patrol.gd")
 const LENS_SHADER := preload("res://shaders/lens_distortion.gdshader")
 const LENS_STRENGTH := 0.045
 const AVATAR_LOADER := preload("res://scripts/room_demo/avatar_loader.gd")
+const HUMANOID_RIG_SCRIPT := preload("res://scripts/room_demo/humanoid_rig.gd")
 const CAMERA_SESSION_SCRIPT := preload("res://scripts/camera/camera_session.gd")
 
 const CHICKEN_GLB := "res://external-assets/generated/chicken.glb"
@@ -1504,6 +1505,15 @@ func _build_npcs() -> void:
 	var soyo := AVATAR_LOADER.load_avatar(SOYO_GLB, 1.72, 180.0)
 	if soyo != null:
 		cautious.attach_avatar(soyo)
+		# 原版 Mixamo 动作只重定向到了 Lumine/Bip001；这里用 MMD→humanoid
+		# 映射把同一套动作实时转给 Soyo 的 MMD 身体骨架。
+		var rig := HUMANOID_RIG_SCRIPT.new()
+		rig.name = "SoyoHumanoidRig"
+		_world.add_child(rig)
+		if rig.setup():
+			cautious.attach_humanoid_rig(rig)
+		else:
+			rig.queue_free()
 	npcs.append(cautious)
 
 

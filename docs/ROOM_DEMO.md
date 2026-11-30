@@ -61,7 +61,7 @@
   无面人会在**玩家和 NPC** 里选最近且视线可见的目标；NPC 躲到箱子后面时射线被挡，
   就不会被选中。抓到 NPC 会触发 `npc_caught`，NPC 原地僵直 3 秒。
   NPC 的视锥 Spotlight 排除了自身 avatar 层（第 3 层），场景灯/监控画面仍正常照亮。
-  Soyo 的 MMD 骨架有程序化 idle/walk（腿/膝/上臂/上半身）；鸡哥无骨骼，保留整体 bob。
+  Soyo 通过通用 MMD→humanoid 映射播放 Mixamo idle/walk（详见 `docs/HUMANOID_RETARGET.md`）；鸡哥无骨骼，保留整体 bob。
 - **线索**：2 个，放在房间角落/家具后面；NPC 只有走到很近且看得到时才会顺手捡，
   大多数情况需要玩家用激光或截图把他们引过去。
 - **飞鼠**：舞台/后台各有 1 只（共 2 只），尺寸与钥匙/线索 primitive 的 0.34m 一致。
@@ -99,6 +99,9 @@
 | 第一人称玩家 | `scripts/room_demo/room_player.gd` |
 | NPC 行为/视锥 | `scripts/room_demo/npc_actor.gd` |
 | Avatar 运行时加载 / 归一化 / toon 材质 | `scripts/room_demo/avatar_loader.gd` |
+| MMD/Bip001 → Godot humanoid 映射 | `scripts/room_demo/humanoid_bone_map.gd` |
+| Mixamo → MMD 实时重定向 | `scripts/room_demo/humanoid_rig.gd` |
+| 抽取纯骨架/动作源 | `tools/extract_humanoid_source.gd` |
 | 二次元 toon / 描边 shader | `shaders/anime_toon.gdshader`、`shaders/anime_outline.gdshader` |
 | 监控画面鱼眼 + 老电视扫描线 shader | `shaders/fisheye_feed.gdshader` |
 | Blender → GLB 导出脚本 | `tools/blender/export_character.py` |
@@ -129,7 +132,8 @@ godot --path . --scene scenes/demo_fire.tscn
 
 godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
 godot --headless --path . --script tests/test_room_hide_nav.gd # 36 checks
-godot --headless --path . --script tests/run_all.gd           # 36 suites
+godot --headless --path . --script tests/test_mmd_humanoid_map.gd # 30 checks
+godot --headless --path . --script tests/run_all.gd           # 37 suites
 ```
 
 交互自检：
