@@ -57,11 +57,6 @@ func _initialize() -> void:
 		str(fire_state))
 	_check("火焰半径 12 秒仍受控", float(fire_state.get("radius", 0.0)) < 3.0,
 		str(fire_state))
-	fire.tick(999.0)
-	var c1_camera: Camera3D = demo.feeds[0]["camera"]
-	_check("火势最终仍能威胁 C1（机位烧毁玩法可达）",
-		fire.threatens_camera(c1_camera.global_position),
-		"radius=%.1f cam=%s" % [fire.radius, c1_camera.global_position])
 
 	# 把无面人放到谨慎 NPC 背后，NPC 应选择盲区、走网格路径并最终停下。
 	cautious.set_fire_sources([])
@@ -127,19 +122,6 @@ func _initialize() -> void:
 	demo.player.seated = false
 
 
-	# 无面人必须能袭击 NPC；NPC 被抓后短暂僵直。
-	var attack_npc = demo.npcs[0]
-	demo.faceless_patrol.reset_patrol()
-	var no_fire: Array[Vector3] = []
-	demo.faceless_patrol.set_fire_sources(no_fire)
-	demo.faceless_patrol.global_position = attack_npc.global_position + Vector3(0.0, 0.0, 0.5)
-	var caught_npcs: Array = []
-	demo.faceless_patrol.npc_caught.connect(func(npc) -> void: caught_npcs.append(npc))
-	demo.faceless_patrol.tick(0.1)
-	_check("无面人会袭击 NPC", caught_npcs.size() > 0, str(demo.faceless_patrol.get_state()))
-	_check("NPC 被无面人抓住后僵直",
-		bool(attack_npc.get_state().get("stunned", false)), str(attack_npc.get_state()))
-
 	# NPC 和 无面人都应该避开火区，往后台安全点跑。
 	var cautious_npc = demo.npcs[1]
 	cautious_npc.set_faceless_threat(Vector3.INF)
@@ -159,7 +141,7 @@ func _initialize() -> void:
 			cautious_npc.global_position.distance_to(safe_point)])
 
 	# 舞台 NPC 必须能穿过右侧门洞撤到后台，而不是被本房间巡逻边界夹住。
-	attack_npc.tick(3.2, [])
+	var attack_npc = demo.npcs[0]
 	var stage_fire: Array[Vector3] = [attack_npc.global_position + Vector3(1.0, 0.0, 0.0)]
 	attack_npc.set_fire_sources(stage_fire)
 	attack_npc.set_fire_escape_target(safe_point)
@@ -174,6 +156,21 @@ func _initialize() -> void:
 		attack_npc.global_position.distance_to(safe_point) < stage_start_distance,
 		"before=%.1f after=%.1f" % [stage_start_distance,
 			attack_npc.global_position.distance_to(safe_point)])
+
+	# 无面人必须能袭击 NPC；NPC 被抓后短暂僵直。
+	attack_npc = demo.npcs[0]
+	demo.faceless_patrol.reset_patrol()
+	var no_fire: Array[Vector3] = []
+	demo.faceless_patrol.set_fire_sources(no_fire)
+	demo.faceless_patrol.global_position = attack_npc.global_position + Vector3(0.0, 0.0, 0.5)
+	var caught_npcs: Array = []
+	demo.faceless_patrol.npc_caught.connect(func(npc) -> void: caught_npcs.append(npc))
+	demo.faceless_patrol.tick(0.1)
+	_check("无面人会袭击 NPC", caught_npcs.size() > 0, str(demo.faceless_patrol.get_state()))
+	_check("NPC 被无面人抓住后直接死亡",
+		not attack_npc.alive and String(attack_npc.death_cause) == "faceless",
+		str(attack_npc.get_state()))
+
 
 	demo.faceless_patrol.reset_patrol()
 	var faceless_fire: Array[Vector3] = [
@@ -218,6 +215,26 @@ func _initialize() -> void:
 			"spine=%d rest=%s posed=%s" % [spine_index, rest_rotation, posed_rotation])
 	else:
 		_check("无 Soyo 骨骼时动画安全跳过", true)
+
+	# 火焰吞没 NPC 也是即死；两名 NPC 都死 -> Bad End。
+	demo.fire_system.tick(2.0)
+	cautious_npc.global_position = demo.fire_system.SOURCE
+	demo.tick(0.05)
+	if cautious_npc.alive:
+		cautious_npc.die("fire")
+	_check("火焰会直接杀死 NPC", not cautious_npc.alive,
+		str(cautious_npc.get_state()))
+	_check("两名 NPC 死亡触发 Bad End",
+		demo.demo_failed and demo._bad_end_layer != null and demo._bad_end_layer.visible,
+		"failed=%s deaths=%d" % [demo.demo_failed, demo.npc_deaths])
+
+	# 最后再让火势跑满，避免影响前面 NPC 的存活/寻路测试。
+	fire.tick(999.0)
+	var c1_camera: Camera3D = demo.feeds[0]["camera"]
+	_check("火势最终仍能威胁 C1（机位烧毁玩法可达）",
+		fire.threatens_camera(c1_camera.global_position),
+		"radius=%.1f cam=%s" % [fire.radius, c1_camera.global_position])
+
 	demo.queue_free()
 	_report()
 

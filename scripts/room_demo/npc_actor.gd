@@ -23,7 +23,7 @@ const STATE_SEARCH := "search"
 
 const ARRIVE_EPSILON := 0.08
 const AUTO_SEEK_RADIUS := 2.0
-const FIRE_AVOID_RADIUS := 4.2
+const FIRE_AVOID_RADIUS := 6.0
 const FACELESS_THREAT_RADIUS := 4.0
 const HIDE_HOLD_SECONDS := 8.0
 const HIDE_RELEASE_RADIUS_MULT := 2.0
@@ -111,6 +111,7 @@ var _bone_arm_r := -1
 var _bone_spine := -1
 var _avatar_walk_phase := 0.0
 var _humanoid_rig: Node = null
+var _name_label: Label3D = null
 
 var _signal_search_time := 1.2
 var _waste_limit := 3
@@ -172,6 +173,8 @@ func tick(delta: float, clues: Array) -> void:
 	if delta <= 0.0:
 		return
 	_now += delta
+	if not alive:
+		return
 	if _stun_time > 0.0:
 		# 被无面人抓住：原地僵直，不能再躲/巡逻；时间结束后继续。
 		_stun_time = maxf(_stun_time - delta, 0.0)
@@ -348,6 +351,12 @@ func is_ignoring_signals() -> bool:
 	return _now < _ignore_until
 
 
+signal died(npc: Node3D, cause: String)
+
+var alive := true
+var death_cause := ""
+
+
 func get_state() -> Dictionary:
 	return {
 		"id": npc_id,
@@ -365,6 +374,8 @@ func get_state() -> Dictionary:
 		"faceless_fleeing": _faceless_fleeing,
 		"faceless_hiding": _faceless_hiding,
 		"stunned": _stun_time > 0.0,
+		"alive": alive,
+		"death_cause": death_cause,
 		"faceless_target": _faceless_flee_target,
 		"has_nav_grid": _nav_grid != null,
 		"stationary_time": _stationary_time,
@@ -581,6 +592,40 @@ func apply_stun(seconds: float) -> void:
 	_nav_path = PackedVector3Array()
 	_nav_path_goal = Vector3.INF
 	_set_state(STATE_PAUSE)
+
+
+func is_alive() -> bool:
+	return alive
+
+
+## 被无面人抓住/被火吞没：直接死亡，停止一切 AI，身体倒向侧面。
+func die(cause: String) -> void:
+	if not alive:
+		return
+	alive = false
+	death_cause = cause
+	_stun_time = 0.0
+	velocity = Vector3.ZERO
+	_fire_fleeing = false
+	_faceless_fleeing = false
+	_faceless_hiding = false
+	_hide_hold = 0.0
+	_faceless_flee_target = Vector3.INF
+	_nav_path = PackedVector3Array()
+	_nav_path_goal = Vector3.INF
+	_set_state(STATE_PAUSE)
+	collision_layer = 0
+	collision_mask = 0
+	if _spotlight != null:
+		_spotlight.visible = false
+	if _cone_visual != null:
+		_cone_visual.visible = false
+	if _name_label != null:
+		_name_label.visible = false
+	if _visual_root != null:
+		_visual_root.rotation_degrees.z = 90.0
+		_visual_root.position.y = 0.1
+	died.emit(self, cause)
 
 
 func set_faceless_threat(point: Vector3, radius: float = -1.0) -> void:
@@ -832,6 +877,7 @@ func _ensure_visual() -> void:
 	_visual_root.add_child(_head_mesh)
 
 	var label := Label3D.new()
+	_name_label = label
 	label.text = "%s（%s）" % [npc_id, "莽撞" if personality == PERSONALITY_RECKLESS else "谨慎"]
 	label.position.y = 2.2
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED

@@ -95,6 +95,8 @@ var fire_system: Node3D = null
 var nav_grid = null
 var faceless_patrol: Node = null
 var faceless_caught_count := 0
+var npc_deaths := 0
+var demo_failed := false
 var feeds: Array[Dictionary] = []
 var ui: CanvasLayer = null
 var camera_session: Node = null
@@ -104,6 +106,8 @@ var monitor_ui: Control = null
 var scroll_viewport: SubViewport = null
 var scroll_ui: Control = null
 var monitor_mesh: MeshInstance3D = null
+var _bad_end_layer: CanvasLayer = null
+var _bad_end_label: Label = null
 
 var selected_feed := ""
 var door_unlocked := false
@@ -197,11 +201,12 @@ func tick(delta: float) -> void:
 			faceless_patrol.set_fire_sources(fire_points)
 		_update_fire_camera_exposure(delta)
 		_update_fire_damage()
+		_update_npc_fire_deaths()
 	if monitor_ui != null and camera_session != null:
 		monitor_ui.refresh_feed_states(camera_session)
 		_update_dwell_ui()
 	_update_scroll_drop_overlay()
-	if not demo_complete and door_unlocked and player != null and player.global_position.z > DOOR_POS.z + 0.8:
+	if not demo_complete and not demo_failed and door_unlocked and player != null 			and player.global_position.z > DOOR_POS.z + 0.8:
 		_complete()
 	if player != null:
 		player.tick_fire_protection(delta)
@@ -600,7 +605,7 @@ func unlock_door() -> void:
 
 
 func _complete() -> void:
-	if demo_complete:
+	if demo_complete or demo_failed:
 		return
 	demo_complete = true
 	ui.show_complete("你逃出去了。")
@@ -629,7 +634,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif key.keycode == KEY_E and player != null and not player.seated:
 		if _try_hazard_interaction():
 			get_viewport().set_input_as_handled()
-	elif key.keycode == KEY_R and demo_complete:
+	elif key.keycode == KEY_R and (demo_complete or demo_failed):
 		get_tree().reload_current_scene()
 
 
@@ -1515,6 +1520,8 @@ func _build_npcs() -> void:
 		else:
 			rig.queue_free()
 	npcs.append(cautious)
+	for npc in npcs:
+		npc.died.connect(_on_npc_died)
 
 
 func _build_faceless_patrol() -> void:
@@ -1554,9 +1561,74 @@ func _on_faceless_caught() -> void:
 func _on_faceless_caught_npc(npc: Node3D) -> void:
 	if npc == null or not is_instance_valid(npc):
 		return
-	npc.apply_stun(3.0)
+	npc.die("faceless")
+
+
+func _on_npc_died(npc: Node3D, cause: String) -> void:
+	if npc == null or not is_instance_valid(npc):
+		return
+	npc_deaths += 1
 	var label: String = String(npc.get("npc_id"))
-	_notify("无面人抓住了 %s，暂时动不了" % label)
+	var cause_label := "火焰" if cause == "fire" else "无面人"
+	_notify("%s 被%s杀死了" % [label, cause_label])
+	if npc_deaths >= npcs.size() and not demo_failed:
+		_fail_bad_end()
+
+
+func _update_npc_fire_deaths() -> void:
+	if fire_system == null:
+		return
+	for npc in npcs:
+		if not is_instance_valid(npc) or not npc.is_alive():
+			continue
+		if fire_system.threatens_point(npc.global_position):
+			npc.die("fire")
+
+
+func _fail_bad_end() -> void:
+	if demo_failed:
+		return
+	demo_failed = true
+	_show_bad_end()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _show_bad_end() -> void:
+	if _bad_end_layer == null:
+		_bad_end_layer = CanvasLayer.new()
+		_bad_end_layer.name = "BadEnd"
+		_bad_end_layer.layer = 80
+		add_child(_bad_end_layer)
+		var bg := ColorRect.new()
+		bg.color = Color(0.035, 0.0, 0.0, 0.9)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bad_end_layer.add_child(bg)
+		var center := CenterContainer.new()
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bad_end_layer.add_child(center)
+		var box := VBoxContainer.new()
+		box.alignment = BoxContainer.ALIGNMENT_CENTER
+		box.add_theme_constant_override("separation", 18)
+		center.add_child(box)
+		var title := Label.new()
+		title.text = "BAD END"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 76)
+		title.add_theme_color_override("font_color", Color(1.0, 0.22, 0.18))
+		box.add_child(title)
+		_bad_end_label = Label.new()
+		_bad_end_label.text = "两名 NPC 都已死亡\n监控室再也等不到他们回来。"
+		_bad_end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_bad_end_label.add_theme_font_size_override("font_size", 26)
+		_bad_end_label.add_theme_color_override("font_color", Color(0.95, 0.82, 0.78))
+		box.add_child(_bad_end_label)
+		var hint := Label.new()
+		hint.text = "按 R 重新开始"
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hint.add_theme_font_size_override("font_size", 20)
+		hint.add_theme_color_override("font_color", Color(0.8, 0.65, 0.6))
+		box.add_child(hint)
+	_bad_end_layer.visible = true
 
 
 func _build_ui() -> void:
@@ -1703,5 +1775,7 @@ func get_state() -> Dictionary:
 		"photos": photo_store.photos.size() if photo_store != null else 0,
 		"door_unlocked": door_unlocked,
 		"complete": demo_complete,
+		"failed": demo_failed,
+		"npc_deaths": npc_deaths,
 		"npcs": npcs.map(func(npc): return npc.get_state()),
 	}

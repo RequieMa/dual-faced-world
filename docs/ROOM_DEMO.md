@@ -61,7 +61,10 @@
   无面人会在**玩家和 NPC** 里选最近且视线可见的目标；NPC 躲到箱子后面时射线被挡，
   就不会被选中。抓到 NPC 会触发 `npc_caught`，NPC 原地僵直 3 秒。
   NPC 的视锥 Spotlight 排除了自身 avatar 层（第 3 层），场景灯/监控画面仍正常照亮。
-  Soyo 通过通用 MMD→humanoid 映射播放 Mixamo idle/walk（详见 `docs/HUMANOID_RETARGET.md`）；鸡哥无骨骼，保留整体 bob。
+  Soyo 通过通用 MMD→humanoid 映射播放 Mixamo idle/walk（详见 `docs/HUMANOID_RETARGET.md`）；
+  头部/双手在重定向后补了 90° 骨骼 roll 修正。鸡哥无骨骼，保留整体 bob。
+  NPC 被火焰吞没或被无面人抓住会**直接死亡**（不再只是僵直）；两名 NPC 都死亡时
+  画面切到 **BAD END** 覆盖层，按 `R` 重开。
 - **线索**：2 个，放在房间角落/家具后面；NPC 只有走到很近且看得到时才会顺手捡，
   大多数情况需要玩家用激光或截图把他们引过去。
 - **飞鼠**：舞台/后台各有 1 只（共 2 只），尺寸与钥匙/线索 primitive 的 0.34m 一致。
@@ -131,7 +134,7 @@ godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
 godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
-godot --headless --path . --script tests/test_room_hide_nav.gd # 36 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd # 38 checks
 godot --headless --path . --script tests/test_mmd_humanoid_map.gd # 30 checks
 godot --headless --path . --script tests/run_all.gd           # 37 suites
 ```

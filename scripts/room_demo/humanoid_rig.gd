@@ -142,8 +142,11 @@ func _apply_pose() -> void:
 		var extracted := _source_skeleton.get_bone_pose(int(data["source"]))
 		extracted.basis = pre_basis * extracted.basis * post_basis
 		var target_index := int(data["target"])
-		_target_skeleton.set_bone_pose_rotation(
-			target_index, extracted.basis.get_rotation_quaternion().normalized())
+		var rotation := extracted.basis.get_rotation_quaternion().normalized()
+		var fix_deg := float(MAP_SCRIPT.HUMANOID_ROTATION_FIX_DEG.get(String(data["slot"]), 0.0))
+		if absf(fix_deg) > 0.001:
+			rotation = rotation * Quaternion(Vector3.UP, deg_to_rad(fix_deg))
+		_target_skeleton.set_bone_pose_rotation(target_index, rotation)
 
 
 func _is_source_ready() -> bool:

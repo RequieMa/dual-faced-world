@@ -210,6 +210,8 @@ func _pick_active_target() -> Node3D:
 	for npc in npc_targets:
 		if npc == null or not is_instance_valid(npc):
 			continue
+		if npc.has_method("is_alive") and not npc.is_alive():
+			continue
 		if not _point_is_on_map(npc.global_position):
 			continue
 		var npc_distance := global_position.distance_to(npc.global_position)
@@ -455,10 +457,10 @@ func _build_visuals() -> void:
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = Color(colors[index].r, colors[index].g, colors[index].b, 0.42)
+		material.albedo_color = Color(colors[index].r, colors[index].g, colors[index].b, 0.78)
 		material.emission_enabled = true
 		material.emission = colors[index]
-		material.emission_energy_multiplier = 0.65
+		material.emission_energy_multiplier = 1.15
 		ring.material_override = material
 		add_child(ring)
 		_rings.append(ring)
