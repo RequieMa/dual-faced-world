@@ -98,6 +98,6 @@ MMD→humanoid 重定向。资产缺失时 `humanoid_rig.setup()` 返回 false�
 
 ```bash
 godot --headless --path . --script tests/test_mmd_humanoid_map.gd   # 30 checks
-godot --headless --path . --script tests/test_room_hide_nav.gd      # 38 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd      # 39 checks
 godot --headless --path . --script tests/run_all.gd                 # 37 suites
 ```

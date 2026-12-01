@@ -39,9 +39,9 @@ const MMD_TO_HUMANOID := {
 ## 个别 MMD 骨骼的 roll 与 Bip001 差 90°；在重定向后的局部旋转上补一个
 ## 绕骨骼 Y 轴的修正。当前 Soyo 的头和双手需要这两条。
 const HUMANOID_ROTATION_FIX_DEG := {
-	"Head": 90.0,
-	"LeftHand": 90.0,
-	"RightHand": 90.0,
+	"Head": -90.0,
+	"LeftHand": -90.0,
+	"RightHand": -90.0,
 }
 
 const BIP001_TO_HUMANOID := {

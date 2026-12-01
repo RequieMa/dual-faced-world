@@ -156,6 +156,13 @@ func _initialize() -> void:
 		attack_npc.global_position.distance_to(safe_point) < stage_start_distance,
 		"before=%.1f after=%.1f" % [stage_start_distance,
 			attack_npc.global_position.distance_to(safe_point)])
+	# 火焰撤离必须“承诺到后台”，不能过了 6m 警戒圈就恢复巡逻被边界夹回舞台。
+	for i in 30:
+		attack_npc.tick(0.1, [])
+	_check("舞台 NPC 的火焰撤离不会半路折返",
+		bool(attack_npc.get_state().get("fire_committed", false))
+			and attack_npc.global_position.x > 0.0,
+		str(attack_npc.get_state()))
 
 	# 无面人必须能袭击 NPC；NPC 被抓后短暂僵直。
 	attack_npc = demo.npcs[0]

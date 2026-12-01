@@ -81,6 +81,8 @@
   最大半径 20m 仍可在后期威胁 C1/C2 机位。
   火焰靠近时，两个 NPC 和无面人都会用网格 A* 穿过舞台右侧门洞撤到后台安全点
   `(10, 0, -23.5)`；NPC 的撤离会忽略本房间巡逻边界，确保能跨房间。
+  NPC 一旦开始撤离会承诺到安全点，不会因为跑出 6m 警戒圈就恢复巡逻、被舞台边界
+  夹回火里（火焰感知/路径来回弹的修复）。
   实时 GPU 参考版本仍保留在 `scenes/demo_fire_reference.tscn`（需要较强 GPU），
   轻量对照版本在 `scenes/demo_fire.tscn`。
 - **防火**：控制室和后台各有水桶，后台道具堆旁有湿被子。靠近按 `E`：水桶给 5 秒防护，
@@ -134,7 +136,7 @@ godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
 godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
-godot --headless --path . --script tests/test_room_hide_nav.gd # 38 checks
+godot --headless --path . --script tests/test_room_hide_nav.gd # 39 checks
 godot --headless --path . --script tests/test_mmd_humanoid_map.gd # 30 checks
 godot --headless --path . --script tests/run_all.gd           # 37 suites
 ```

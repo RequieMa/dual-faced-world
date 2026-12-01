@@ -61,6 +61,7 @@ var _signal_active := false
 var _seeking_clue_id := ""
 var _fire_points: Array[Vector3] = []
 var _fire_fleeing := false
+var _fire_committed := false
 var _fire_flee_target := Vector3.INF
 var _fire_escape_target := Vector3.INF
 var _fire_escape_index := 0
@@ -240,7 +241,7 @@ func _clamp_target(point: Vector3) -> Vector3:
 
 
 func _after_move(before: Vector3, delta: float) -> void:
-	if _has_nav_bounds and not (_fire_fleeing and _fire_escape_target != Vector3.INF):
+	if _has_nav_bounds and not (_fire_committed and _fire_escape_target != Vector3.INF):
 		global_position.x = clampf(global_position.x, _nav_min.x, _nav_max.x)
 		global_position.z = clampf(global_position.z, _nav_min.z, _nav_max.z)
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
@@ -371,6 +372,7 @@ func get_state() -> Dictionary:
 		"wasted_signals": _wasted,
 		"ignoring": is_ignoring_signals(),
 		"fire_fleeing": _fire_fleeing,
+		"fire_committed": _fire_committed,
 		"faceless_fleeing": _faceless_fleeing,
 		"faceless_hiding": _faceless_hiding,
 		"stunned": _stun_time > 0.0,
@@ -552,6 +554,13 @@ func set_fire_escape_target(point: Vector3) -> void:
 
 
 func _tick_fire_avoidance(delta: float) -> bool:
+	# 没有一个火点：清掉撤离承诺，恢复普通巡逻。
+	if _fire_points.is_empty():
+		_fire_committed = false
+		_fire_fleeing = false
+		_fire_flee_target = Vector3.INF
+		return false
+
 	var nearest := Vector3.INF
 	var nearest_distance := INF
 	for point in _fire_points:
@@ -559,16 +568,23 @@ func _tick_fire_avoidance(delta: float) -> bool:
 		if distance < nearest_distance:
 			nearest_distance = distance
 			nearest = point
-	if nearest_distance > FIRE_AVOID_RADIUS:
-		_fire_fleeing = false
-		_fire_flee_target = Vector3.INF
-		return false
+
+	# 关键：一旦开始撤离就坚持到后台安全点，不能因为“离最近火点超过 6m”
+	# 就恢复巡逻；否则会被 _after_move 的房间边界从后台夹回舞台火里。
+	if not _fire_committed:
+		if nearest_distance > FIRE_AVOID_RADIUS:
+			_fire_fleeing = false
+			_fire_flee_target = Vector3.INF
+			return false
+		_fire_committed = true
+
 	_fire_fleeing = true
 	if _fire_escape_target != Vector3.INF:
-		# 固定目标，不轮换；到达后只需要面朝出口，不再左右转圈。
 		_fire_flee_target = _fire_escape_target
+		if global_position.distance_to(_fire_escape_target) < 0.65:
+			_decelerate(delta)
+			return true
 	else:
-		# 选房间内离火最远的巡逻点；被家具挡住或贴边时轮换下一个安全点。
 		if _fire_flee_target == Vector3.INF or global_position.distance_to(_fire_flee_target) < 0.35 \
 				or _stationary_time > 0.8:
 			_fire_flee_target = _best_fire_escape_target(nearest)
@@ -580,7 +596,6 @@ func _tick_fire_avoidance(delta: float) -> bool:
 		_move_toward(_fire_flee_target, move_speed, delta,
 			_fire_escape_target != Vector3.INF)
 	return true
-
 
 func apply_stun(seconds: float) -> void:
 	_stun_time = maxf(seconds, 0.0)
@@ -607,6 +622,7 @@ func die(cause: String) -> void:
 	_stun_time = 0.0
 	velocity = Vector3.ZERO
 	_fire_fleeing = false
+	_fire_committed = false
 	_faceless_fleeing = false
 	_faceless_hiding = false
 	_hide_hold = 0.0
