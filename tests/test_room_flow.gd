@@ -46,12 +46,20 @@ func _initialize() -> void:
 	_check("无面人会选择导航巡逻点",
 		(nav_state.get("nav_target", Vector3.INF) as Vector3) != Vector3.INF, str(nav_state))
 
-	# 无面人的巡逻点必须全部在观察区地图内，不能进入玩家控制室。
-	var all_outside_player_room := true
+	# 新地图：无面人从无面人房间出发，可以穿过房门进入玩家房；巡逻点不能出地图。
+	var all_in_map := true
+	var has_room_start := false
+	var has_player_room := false
 	for point in demo.faceless_patrol.waypoints:
-		if (point as Vector3).z > -13.2:
-			all_outside_player_room = false
-	_check("无面人巡逻点不进入玩家房间", all_outside_player_room,
+		var p := point as Vector3
+		if p.z < -29.5 or p.z > 6.5 or p.x < -20.0 or p.x > 15.0:
+			all_in_map = false
+		if p.distance_to(Vector3(5.75, 0.0, -11.5)) < 0.3:
+			has_room_start = true
+		if p.z > -6.0:
+			has_player_room = true
+	_check("无面人巡逻覆盖无面人房间与玩家房",
+		all_in_map and has_room_start and has_player_room,
 		str(demo.faceless_patrol.waypoints))
 
 	# 三层搜索圈。

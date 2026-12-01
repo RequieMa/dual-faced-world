@@ -11,6 +11,9 @@ func _initialize() -> void:
 	var demo = (ResourceLoader.load(MAIN_SCENE) as PackedScene).instantiate()
 	root.add_child(demo)
 	await process_frame
+	# 本套件验证行为本身；延时出场由 test_room_spawn_delay.gd 覆盖。
+	demo.activate_fire()
+	demo.activate_faceless()
 
 	var fire = demo.fire_system
 	_check("火焰起点在舞台角落",
@@ -25,8 +28,8 @@ func _initialize() -> void:
 		backstage_mesh != null and backstage_mesh.size.x >= 14.0 and backstage_mesh.size.z >= 11.0,
 		"" if backstage_mesh == null else str(backstage_mesh.size))
 	var faceless_spawn: Vector3 = demo.faceless_patrol.global_position
-	_check("无面人起点在放大后的后台内",
-		faceless_spawn.x > 9.0 and faceless_spawn.z < -14.0 and faceless_spawn.z > -26.0,
+	_check("无面人起点在无面人房间",
+		faceless_spawn.distance_to(Vector3(5.75, 0.0, -11.5)) < 0.25,
 		str(faceless_spawn))
 
 	var rings: Array = demo.faceless_patrol.get_ring_radii()

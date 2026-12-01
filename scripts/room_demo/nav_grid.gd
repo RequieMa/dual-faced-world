@@ -145,6 +145,10 @@ static func collect_obstacles(root: Node, bounds_min: Vector3, bounds_max: Vecto
 			if size.y < 0.5:
 				continue
 			var center := (child as CollisionShape3D).global_position
+			# 门楣/天花横梁等 overhead 障碍不能把门洞堵死；只收录会碰到
+			# agent 身体的低处障碍。
+			if center.y - size.y * 0.5 > 1.9:
+				continue
 			if center.x + size.x * 0.5 < bounds_min.x or center.x - size.x * 0.5 > bounds_max.x \
 					or center.z + size.z * 0.5 < bounds_min.z or center.z - size.z * 0.5 > bounds_max.z:
 				continue

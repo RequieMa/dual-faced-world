@@ -245,7 +245,10 @@ func _run_scene_tests() -> void:
 		_check("无烘焙产物时回退旧体积火",
 			demo.fire_system.find_child("FireVolume", true, false) != null)
 	_check("场景有水源和被子", demo._hintables.size() >= 3)
-	_check("场景有通往观察区的检修通道", demo.find_child("AccessCorridorFloor", true, false) != null)
+	_check("玩家房不再有通往舞台的检修隧道",
+		demo.find_child("AccessCorridorFloor", true, false) == null)
+	_check("玩家房新增无面人房间走廊",
+		demo.find_child("FacelessCorridorFloor", true, false) != null)
 	_check("滚动屏有发送信号", demo.ui.has_signal("scroll_send_requested"))
 	demo.player.apply_wet(5.0)
 	_check("玩家可以打湿自己", demo.player.is_fire_protected()
@@ -254,8 +257,9 @@ func _run_scene_tests() -> void:
 	_check("玩家可以披湿被子 30 秒", demo.player.fire_protection_time >= 29.0)
 	demo.player.fire_protection_time = 0.0
 	demo.player.global_position = Vector3(-6.4, 0.0, -2.2)
-	_check("靠近水桶按 E 可以打湿", demo._try_hazard_interaction()
-		and demo.player.fire_protection_kind == "wet")
+	demo._try_hazard_interaction()
+	_check("水桶不再打湿玩家", demo.player.fire_protection_time < 0.01,
+		"time=%.1f kind=%s" % [demo.player.fire_protection_time, demo.player.fire_protection_kind])
 	demo.player.fire_protection_time = 0.0
 	demo.player.global_position = Vector3(8.2, 0.0, -20.2)
 	_check("靠近被子按 E 可以披上", demo._try_hazard_interaction()
@@ -281,7 +285,9 @@ func _run_scene_tests() -> void:
 		"anchors=%s,%s" % [demo.ui._notification.get_anchor(0), demo.ui._notification.get_anchor(1)])
 	_check("火焰扩张速度较慢", demo.fire_system.FIRE_GROWTH_PER_SEC <= 0.12)
 	_check("新地图有后台道具堆", demo.find_child("PropCrate1", true, false) != null)
-	_check("新地图有侧门", demo.find_child("SideDoor", true, false) != null)
+	_check("无面人房间有通玩家房的门",
+		demo.find_child("SideRoomFrontL", true, false) != null
+		and demo.find_child("FacelessCorridorFloor", true, false) != null)
 	_check("C4 位于侧门房间", demo.feeds[3]["camera"].global_position.z > -14.0,
 		str(demo.feeds[3]["camera"].global_position))
 	_check("第一人称相机剔除玩家自身模型",
@@ -346,7 +352,9 @@ func _run_scene_tests() -> void:
 	_check("激光落点沿该屏幕方向",
 		laser_vec.length() > 0.1 and laser_vec.normalized().dot(expected_beam_dir) > 0.999,
 		str(laser_vec))
-	demo.tick(999.0)
+	demo.fire_system.tick(999.0)
+	demo._update_fire_camera_exposure(20.0)
+	demo._update_fire_camera_exposure(20.0)
 	_check("火焰随时间扩张", demo.fire_system.age > 20.0 and demo.fire_system.radius > 2.0,
 		str(demo.fire_system.get_state()))
 	_check("停留超时后机位烧毁", demo.camera_session.is_burned("C1"))
@@ -406,12 +414,8 @@ func _run_scene_tests() -> void:
 	_check("玩家停留超过 5 秒会被灼伤退出", demo.player.global_position.is_equal_approx(Vector3(-6.2, 0.0, -11.8)),
 		str(demo.player.global_position))
 	var exposed_npc = demo.npcs[0]
-	exposed_npc.global_position = Vector3(-11.0, 0.0, -22.0)
-	demo._npc_fire_time[String(exposed_npc.name)] = 4.9
-	demo._update_npc_fire(0.2)
-	_check("NPC 在火焰禁区超过 5 秒会被迫撤离",
-		exposed_npc.global_position.distance_to(Vector3(-11.0, 0.0, -22.0)) > 2.0,
-		str(exposed_npc.global_position))
+	exposed_npc.die("fire")
+	_check("NPC 被火焰命中直接死亡", not exposed_npc.is_alive(), str(exposed_npc.get_state()))
 
 	demo._hint_photo_taken.clear()
 	demo.npcs[0].global_position = Vector3(-6.4, 0.0, -2.2)

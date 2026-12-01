@@ -32,7 +32,11 @@
 
 - **房间**：1 个 16×12m、净高 3.4m 的控制室 + 原型地图上的舞台/后台/侧门观察区。
   舞台约 18×17m、净高 6.4m；后台从 10×8m 扩到 **15×12m**，中间是 1.5m 宽的连接通道；
-  后台前墙经短通道连接侧门小房间。无面人起点在后台深处，玩家坐下时它仍会继续巡逻。
+  后台前墙经短通道连接 **无面人房间**（原侧门小房间）。玩家控制室的后墙旧检修隧道已封死，
+  玩家房不再直通舞台；无面人房间前门经短走廊接到玩家房后墙。
+  拿到两个线索后，两名 NPC 会从舞台/后台 → 后台侧门 → 无面人房间 → 玩家房汇合，
+  汇合后解锁玩家房前门，玩家带 NPC 从前门离开触发 **GOOD END**。
+  无面人起点在无面人房间，玩家坐下时它仍会继续巡逻。
   观察区有舞台地台/幕布/大熊、后台道具堆盲区、地毯、沙发、书架、柜子、花箱和墙板。
   控制室（玩家所在房间）不在这张原型图上，位置保持独立。
 - **椅子 / 屏幕**：椅子放在监控屏正前方约 1.7m，椅背朝门，坐下后正对屏幕；坐姿视高 1.36m。
@@ -58,6 +62,7 @@
   不会跑出 3.8m 就半路放弃；无面人走开 8 秒后恢复巡逻。
   无面人本身用 `move_and_collide` + 同一张网格走位，搜索圈缩小到
   内 0.8m / 中 1.7m / 外 3.0m，冲刺速度 2.1m/s，不再穿箱子直线滑行。
+  **开场 50 秒后**才出现；火焰则在 **20 秒后**才出现，出现前不 tick、不伤人。
   无面人会在**玩家和 NPC** 里选最近且视线可见的目标；NPC 躲到箱子后面时射线被挡，
   就不会被选中。抓到 NPC 会触发 `npc_caught`，NPC 原地僵直 3 秒。
   NPC 的视锥 Spotlight 排除了自身 avatar 层（第 3 层），场景灯/监控画面仍正常照亮。
@@ -83,6 +88,8 @@
   `(10, 0, -23.5)`；NPC 的撤离会忽略本房间巡逻边界，确保能跨房间。
   NPC 一旦开始撤离会承诺到安全点，不会因为跑出 6m 警戒圈就恢复巡逻、被舞台边界
   夹回火里（火焰感知/路径来回弹的修复）。
+  NPC 会记住走过的水桶/被子；玩家提示“水+被子”后学会组合。需要冲火时会先去水桶
+  打湿（5 秒），学会组合则先去水桶再去被子（30 秒），再穿过火区；水桶不再给玩家打湿。
   实时 GPU 参考版本仍保留在 `scenes/demo_fire_reference.tscn`（需要较强 GPU），
   轻量对照版本在 `scenes/demo_fire.tscn`。
 - **防火**：控制室和后台各有水桶，后台道具堆旁有湿被子。靠近按 `E`：水桶给 5 秒防护，
@@ -135,10 +142,13 @@ Soyo = 谨慎 NPC，Tactical Lumine = 玩家。枫丹 zip 只有材质预设、�
 godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
 
-godot --headless --path . --script tests/test_room_demo.gd    # 133 checks
+godot --headless --path . --script tests/test_room_demo.gd    # 134 checks
 godot --headless --path . --script tests/test_room_hide_nav.gd # 39 checks
 godot --headless --path . --script tests/test_mmd_humanoid_map.gd # 30 checks
-godot --headless --path . --script tests/run_all.gd           # 37 suites
+godot --headless --path . --script tests/test_room_spawn_delay.gd # 7 checks
+godot --headless --path . --script tests/test_room_meet.gd # 7 checks
+godot --headless --path . --script tests/test_room_water_learning.gd # 6 checks
+godot --headless --path . --script tests/run_all.gd           # 40 suites
 ```
 
 交互自检：

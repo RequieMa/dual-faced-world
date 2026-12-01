@@ -63,6 +63,14 @@ var _fire_points: Array[Vector3] = []
 var _fire_fleeing := false
 var _fire_committed := false
 var _fire_flee_target := Vector3.INF
+var wet_time := 0.0
+var known_water: Array[Vector3] = []
+var known_blankets: Array[Vector3] = []
+var knows_blanket_combo := false
+var _fire_cross_goal := Vector3.INF
+var _fire_cross_phase := ""
+var _meet_target := Vector3.INF
+var meet_arrived := false
 var _fire_escape_target := Vector3.INF
 var _fire_escape_index := 0
 var _faceless_threat := Vector3.INF
@@ -176,14 +184,24 @@ func tick(delta: float, clues: Array) -> void:
 	_now += delta
 	if not alive:
 		return
+	wet_time = maxf(wet_time - delta, 0.0)
 	if _stun_time > 0.0:
 		# 被无面人抓住：原地僵直，不能再躲/巡逻；时间结束后继续。
 		_stun_time = maxf(_stun_time - delta, 0.0)
 		_decelerate(delta)
 		return
 	var before := global_position
+	if _meet_target != Vector3.INF:
+		_tick_meet(delta)
+		_after_move(before, delta)
+		_update_walk_animation(delta)
+		return
 	_update_vision_look(delta)
 	_update_vision_visual()
+	if _tick_fire_cross(delta):
+		_after_move(before, delta)
+		_update_walk_animation(delta)
+		return
 	if _tick_fire_avoidance(delta):
 		_after_move(before, delta)
 		_update_walk_animation(delta)
@@ -241,7 +259,8 @@ func _clamp_target(point: Vector3) -> Vector3:
 
 
 func _after_move(before: Vector3, delta: float) -> void:
-	if _has_nav_bounds and not (_fire_committed and _fire_escape_target != Vector3.INF):
+	if _has_nav_bounds and _meet_target == Vector3.INF and _fire_cross_goal == Vector3.INF \
+			and not (_fire_committed and _fire_escape_target != Vector3.INF):
 		global_position.x = clampf(global_position.x, _nav_min.x, _nav_max.x)
 		global_position.z = clampf(global_position.z, _nav_min.z, _nav_max.z)
 	var moved := Vector2(global_position.x - before.x, global_position.z - before.z).length()
@@ -284,6 +303,7 @@ func _accept_signal(point: Vector3, now: float) -> bool:
 	_unstuck_target = Vector3.INF
 	_unstuck_time = 0.0
 	_set_state(STATE_SEEK)
+	_maybe_start_fire_cross(_target)
 	return true
 
 
@@ -373,6 +393,13 @@ func get_state() -> Dictionary:
 		"ignoring": is_ignoring_signals(),
 		"fire_fleeing": _fire_fleeing,
 		"fire_committed": _fire_committed,
+		"wet": wet_time > 0.0,
+		"wet_time": wet_time,
+		"known_water": known_water.size(),
+		"known_blankets": known_blankets.size(),
+		"knows_blanket_combo": knows_blanket_combo,
+		"fire_cross_phase": _fire_cross_phase,
+		"meet_arrived": meet_arrived,
 		"faceless_fleeing": _faceless_fleeing,
 		"faceless_hiding": _faceless_hiding,
 		"stunned": _stun_time > 0.0,
@@ -446,6 +473,7 @@ func _try_seek_visible_clue(clues: Array) -> bool:
 			_seeking_clue_id = String(clue.get("id", ""))
 			_signal_active = false
 			_set_state(STATE_SEEK)
+			_maybe_start_fire_cross(_target)
 			return true
 	return false
 
@@ -597,6 +625,137 @@ func _tick_fire_avoidance(delta: float) -> bool:
 			_fire_escape_target != Vector3.INF)
 	return true
 
+func start_meet(point: Vector3) -> void:
+	_meet_target = point
+	meet_arrived = false
+	_fire_cross_goal = Vector3.INF
+	_fire_cross_phase = ""
+	_faceless_fleeing = false
+	_faceless_hiding = false
+	_signal_active = false
+	_set_state(STATE_SEEK)
+
+
+func _tick_meet(delta: float) -> void:
+	if global_position.distance_to(_meet_target) < 0.7:
+		meet_arrived = true
+		velocity = Vector3.ZERO
+		_decelerate(delta)
+		_set_state(STATE_PAUSE)
+		return
+	_follow_nav_path(_meet_target, maxf(speed * 1.6, 1.8), delta, true)
+
+
+func is_wet() -> bool:
+	return wet_time > 0.0
+
+
+func remember_water(point: Vector3) -> void:
+	_remember_point(known_water, point)
+
+
+func remember_blanket(point: Vector3) -> void:
+	_remember_point(known_blankets, point)
+
+
+func learn_wet_blanket_recipe() -> void:
+	knows_blanket_combo = true
+
+
+func _remember_point(list: Array[Vector3], point: Vector3) -> void:
+	for existing in list:
+		if existing.distance_to(point) < 0.3:
+			return
+	list.append(Vector3(point.x, global_position.y, point.z))
+
+
+## 当 NPC 要冲进火海（玩家指到火里/线索在火里）时，先规划“找水→（可选）被子→穿火”。
+func request_fire_cross(goal: Vector3) -> bool:
+	if known_water.is_empty() or goal == Vector3.INF:
+		return false
+	if _fire_cross_goal != Vector3.INF:
+		return true
+	_fire_cross_goal = goal
+	_fire_cross_phase = "water"
+	_set_state(STATE_SEEK)
+	return true
+
+
+func _point_in_fire(point: Vector3) -> bool:
+	if _fire_points.is_empty():
+		return false
+	for fire in _fire_points:
+		if Vector2(fire.x - point.x, fire.z - point.z).length() < 2.0:
+			return true
+	return false
+
+
+func _maybe_start_fire_cross(point: Vector3) -> void:
+	if _point_in_fire(point) and not known_water.is_empty():
+		request_fire_cross(point)
+
+
+func _nearest_known(points: Array[Vector3]) -> Vector3:
+	var best := Vector3.INF
+	var best_distance := INF
+	for point in points:
+		var distance := global_position.distance_to(point)
+		if distance < best_distance:
+			best_distance = distance
+			best = point
+	return best
+
+
+func _tick_fire_cross(delta: float) -> bool:
+	if _fire_cross_goal == Vector3.INF:
+		return false
+	var target := Vector3.INF
+	if _fire_cross_phase == "water":
+		target = _nearest_known(known_water)
+		if target == Vector3.INF:
+			_cancel_fire_cross()
+			return false
+		if global_position.distance_to(target) < 0.65:
+			wet_time = maxf(wet_time, 5.0)
+			if knows_blanket_combo and not known_blankets.is_empty():
+				_fire_cross_phase = "blanket"
+			else:
+				_fire_cross_phase = "cross"
+			_decelerate(delta)
+			return true
+	elif _fire_cross_phase == "blanket":
+		target = _nearest_known(known_blankets)
+		if target == Vector3.INF:
+			_fire_cross_phase = "cross"
+			return true
+		if global_position.distance_to(target) < 0.65:
+			wet_time = maxf(wet_time, 30.0)
+			_fire_cross_phase = "cross"
+			_decelerate(delta)
+			return true
+	elif _fire_cross_phase == "cross":
+		if wet_time <= 0.0:
+			_cancel_fire_cross()
+			return false
+		target = _fire_cross_goal
+		if global_position.distance_to(target) < 0.65:
+			_cancel_fire_cross()
+			return false
+	else:
+		_cancel_fire_cross()
+		return false
+	if target == Vector3.INF:
+		_cancel_fire_cross()
+		return false
+	_follow_nav_path(target, maxf(speed * 1.6, 1.8), delta, true)
+	return true
+
+
+func _cancel_fire_cross() -> void:
+	_fire_cross_goal = Vector3.INF
+	_fire_cross_phase = ""
+
+
 func apply_stun(seconds: float) -> void:
 	_stun_time = maxf(seconds, 0.0)
 	velocity = Vector3.ZERO
@@ -623,6 +782,8 @@ func die(cause: String) -> void:
 	velocity = Vector3.ZERO
 	_fire_fleeing = false
 	_fire_committed = false
+	_fire_cross_goal = Vector3.INF
+	_fire_cross_phase = ""
 	_faceless_fleeing = false
 	_faceless_hiding = false
 	_hide_hold = 0.0

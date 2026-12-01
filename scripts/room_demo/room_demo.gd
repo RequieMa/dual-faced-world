@@ -74,9 +74,12 @@ const BACKSTAGE_CLUE_MAX := Vector3(13.8, 0.38, -15.2)
 const CLUE_FIRE_CLEARANCE := 3.0
 const FIRE_SOURCE_POS := Vector3(-17.0, 0.0, -26.5)
 const NAV_MIN := Vector3(-19.5, 0.0, -29.0)
-const NAV_MAX := Vector3(14.2, 0.0, -13.2)
+const NAV_MAX := Vector3(14.2, 0.0, 6.0)
 ## 火势扩大后 NPC/无面人的统一撤离点：舞台人员穿过右侧门洞退到后台深处。
 const FIRE_SAFE_BACKSTAGE := Vector3(10.0, 0.0, -23.5)
+const FIRE_START_DELAY := 20.0
+const FACELESS_START_DELAY := 50.0
+const PLAYER_MEET_POINT := Vector3(0.0, 0.0, 2.0)
 ## 无面人靠近时 NPC 会跑去这些“家具背面”的盲区；点位在 NPC 的
 ## 导航边界内，且不能被箱子/柜子占住（启动时用 nav_grid 校验）。
 const STAGE_HIDE_SPOTS := [
@@ -113,6 +116,11 @@ var selected_feed := ""
 var door_unlocked := false
 var demo_complete := false
 var elapsed := 0.0
+var fire_active := false
+var faceless_active := false
+var meet_started := false
+var meet_complete := false
+var _clues_collected: Dictionary = {}
 var last_laser: Dictionary = {}
 
 var _world: Node3D = null
@@ -170,17 +178,21 @@ func tick(delta: float) -> void:
 	if delta <= 0.0:
 		return
 	elapsed += delta
+	if not fire_active and elapsed >= FIRE_START_DELAY:
+		activate_fire()
+	if not faceless_active and elapsed >= FACELESS_START_DELAY:
+		activate_faceless()
 	if photo_store != null:
 		photo_store.tick(elapsed)
 	if camera_session != null:
 		camera_session.tick(delta)
 	var npc_delta := minf(delta, 0.2)
 	var faceless_point := Vector3.INF
-	if faceless_patrol != null and is_instance_valid(faceless_patrol):
+	if faceless_active and faceless_patrol != null and is_instance_valid(faceless_patrol):
 		faceless_point = faceless_patrol.global_position
 	for npc in npcs:
 		if is_instance_valid(npc):
-			if fire_system != null:
+			if fire_active and fire_system != null:
 				npc.set_fire_sources(fire_system.get_fire_points())
 			var threat_radius := 4.0
 			if faceless_patrol != null:
@@ -190,10 +202,10 @@ func tick(delta: float) -> void:
 	for squirrel in squirrels:
 		if is_instance_valid(squirrel):
 			squirrel.tick(npc_delta)
-	if faceless_patrol != null and is_instance_valid(faceless_patrol) and player != null:
+	if faceless_active and faceless_patrol != null and is_instance_valid(faceless_patrol) and player != null:
 		# 玩家坐在控制室时无面人仍然要巡逻；不能因为坐下就冻结整个观察区。
 		faceless_patrol.tick(npc_delta)
-	if fire_system != null:
+	if fire_active and fire_system != null:
 		fire_system.tick(delta)
 		var fire_points: Array[Vector3] = fire_system.get_fire_points()
 		set_fire_sources(fire_points)
@@ -206,13 +218,16 @@ func tick(delta: float) -> void:
 		monitor_ui.refresh_feed_states(camera_session)
 		_update_dwell_ui()
 	_update_scroll_drop_overlay()
-	if not demo_complete and not demo_failed and door_unlocked and player != null 			and player.global_position.z > DOOR_POS.z + 0.8:
+	if not demo_complete and not demo_failed and meet_complete and door_unlocked \
+			and player != null and player.global_position.z > DOOR_POS.z + 0.8:
 		_complete()
 	if player != null:
 		player.tick_fire_protection(delta)
-		_update_player_fire(delta)
-	_update_npc_fire(npc_delta)
+		if fire_active:
+			_update_player_fire(delta)
 	_update_hintable_photos()
+	_update_npc_hazard_knowledge()
+	_check_npc_meet()
 	if player != null and not player.seated:
 		var prompt := _hazard_prompt()
 		if prompt.is_empty() and player.can_sit():
@@ -460,6 +475,9 @@ func _build_photo_store() -> void:
 
 
 func _on_clue_collected(clue_id: String, clue_position: Vector3) -> void:
+	_clues_collected[clue_id] = true
+	if _clues_collected.size() >= 2 and not meet_started:
+		_start_npc_meet()
 	if photo_store == null or photo_store.has_clue(clue_id):
 		return
 	var def: Dictionary = _clue_by_id.get(clue_id, {})
@@ -537,7 +555,10 @@ func send_scroll_screen() -> Dictionary:
 		_notify("滚动屏发送成功：门禁码 %s" % String(result.get("code", "")))
 	elif String(result.get("hint", "")) == "wet_blanket":
 		_wet_blanket_hint = true
-		_notify("滚动屏提示：打湿被子后披上，可坚持 30 秒")
+		for npc in npcs:
+			if is_instance_valid(npc):
+				npc.learn_wet_blanket_recipe()
+		_notify("滚动屏提示：打湿被子后披上，可坚持 30 秒；NPC 也学会了水+被子")
 	elif bool(result.get("screenshot", false)):
 		var point: Vector3 = result.get("focus_point", Vector3.ZERO)
 		var accepted: Array[String] = []
@@ -608,7 +629,10 @@ func _complete() -> void:
 	if demo_complete or demo_failed:
 		return
 	demo_complete = true
-	ui.show_complete("你逃出去了。")
+	if meet_complete:
+		ui.show_complete("你带着两名 NPC 从房间前门逃出去了。")
+	else:
+		ui.show_complete("你逃出去了。")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -759,11 +783,11 @@ func _build_control_room() -> void:
 		Color(0.16, 0.18, 0.23))
 	_add_box(_world, "ControlWallL", Vector3(0.16, h, d * 2.0), Vector3(-w, h * 0.5, 0), wall)
 	_add_box(_world, "ControlWallR", Vector3(0.16, h, d * 2.0), Vector3(w, h * 0.5, 0), wall)
-	# 后墙留出通往观察区的检修通道（x -7.0..-5.5）。
-	_add_box(_world, "ControlWallBackL", Vector3(1.0, h, 0.16), Vector3(-7.5, h * 0.5, -d), wall)
-	_add_box(_world, "ControlWallBackR", Vector3(13.5, h, 0.16), Vector3(1.25, h * 0.5, -d), wall)
-	_add_box(_world, "ControlWallBackLintel", Vector3(1.5, h - 2.3, 0.16),
-		Vector3(-6.25, (h + 2.3) * 0.5, -d), wall)
+	# 后墙不再留检修通道；只在右侧留通“无面人房间”的门洞 x[5,6.5]。
+	_add_box(_world, "ControlWallBackL", Vector3(13.0, h, 0.16), Vector3(-1.5, h * 0.5, -d), wall)
+	_add_box(_world, "ControlWallBackR", Vector3(1.5, h, 0.16), Vector3(7.25, h * 0.5, -d), wall)
+	_add_box(_world, "ControlWallBackDoorLintel", Vector3(1.5, h - 2.4, 0.16),
+		Vector3(5.75, (h + 2.4) * 0.5, -d), wall)
 	_add_box(_world, "ControlWallFrontL", Vector3(7.1, h, 0.16), Vector3(-4.45, h * 0.5, d), wall)
 	_add_box(_world, "ControlWallFrontR", Vector3(7.1, h, 0.16), Vector3(4.45, h * 0.5, d), wall)
 	# 门楣从门洞顶 2.4m 一直到天花底面 3.4m，不能留通缝。
@@ -865,7 +889,8 @@ func _build_observation_rooms() -> void:
 	# 舞台前墙也留出控制室检修通道的开口。
 	_add_box(_world, "RoomAFrontL", Vector3(13, 6.4, 0.16), Vector3(-13.5, 3.2, -13), wall)
 	_add_box(_world, "RoomAFrontR", Vector3(3.5, 6.4, 0.16), Vector3(-3.75, 3.2, -13), wall)
-	_add_box(_world, "RoomAFrontLintel", Vector3(1.5, 4.1, 0.16), Vector3(-6.25, 4.35, -13), wall)
+	# 旧检修通道口彻底封死，玩家房不再直通舞台。
+	_add_box(_world, "RoomAFrontSeal", Vector3(1.5, 6.4, 0.16), Vector3(-6.25, 3.2, -13), wall)
 	_add_box(_world, "RoomASide", Vector3(0.16, 6.4, 17), Vector3(-20, 3.2, -21.5), wall)
 	# 舞台右墙开门洞 z[-19,-17]，接后台
 	_add_box(_world, "StageRightBack", Vector3(0.16, 6.4, 11), Vector3(-2, 3.2, -24.5), wall)
@@ -894,7 +919,9 @@ func _build_observation_rooms() -> void:
 	_add_box(_world, "SideRoomCeiling", Vector3(4.5, 0.12, 3), Vector3(5.75, 3.06, -11.5), ceiling)
 	_add_box(_world, "SideRoomLeft", Vector3(0.16, 3, 3), Vector3(3.5, 1.5, -11.5), wall)
 	_add_box(_world, "SideRoomRight", Vector3(0.16, 3, 3), Vector3(8, 1.5, -11.5), wall)
-	_add_box(_world, "SideRoomFront", Vector3(4.5, 3, 0.16), Vector3(5.75, 1.5, -10), wall)
+	_add_box(_world, "SideRoomFrontL", Vector3(1.5, 3, 0.16), Vector3(4.25, 1.5, -10), wall)
+	_add_box(_world, "SideRoomFrontR", Vector3(1.5, 3, 0.16), Vector3(7.25, 1.5, -10), wall)
+	_add_box(_world, "SideRoomFrontLintel", Vector3(1.5, 0.66, 0.16), Vector3(5.75, 2.73, -10), wall)
 	_add_box(_world, "SideRoomBackL", Vector3(1.5, 3, 0.16), Vector3(4.25, 1.5, -13), wall)
 	_add_box(_world, "SideRoomBackR", Vector3(1.5, 3, 0.16), Vector3(7.25, 1.5, -13), wall)
 	_add_box(_world, "SideConnectorFloor", Vector3(1.5, 0.12, 1), Vector3(5.75, -0.06, -13.5), floor)
@@ -902,25 +929,22 @@ func _build_observation_rooms() -> void:
 	_add_box(_world, "SideConnectorL", Vector3(0.16, 3, 1), Vector3(5, 1.5, -13.5), wall)
 	_add_box(_world, "SideConnectorR", Vector3(0.16, 3, 1), Vector3(6.5, 1.5, -13.5), wall)
 
-	# 地图里的出口侧门。
-	_add_box(_world, "SideDoor", Vector3(1.6, 2.5, 0.14), Vector3(5.75, 1.25, -10.02),
-		Color(0.35, 0.22, 0.18))
-	_add_label3d(_world, "侧门", Vector3(5.75, 2.85, -10.15), 28, Color(0.9, 0.55, 0.4))
+	# 无面人房间的门（通玩家房），常开。
+	_add_label3d(_world, "无面人房间", Vector3(5.75, 2.85, -10.15), 24,
+		Color(0.85, 0.45, 0.4))
 	_add_label3d(_world, "舞台", Vector3(-6, 2.92, -21.7), 34, Color(0.95, 0.6, 0.35))
 	_add_label3d(_world, "后台", Vector3(7, 2.92, -25.6), 34, Color(0.8, 0.85, 1.0))
 	_add_label3d(_world, "道具堆 · 盲区", Vector3(9.8, 2.55, -23.4), 22, Color(0.7, 0.78, 0.9))
 
-	# 控制室 → 舞台的检修通道。
-	_add_box(_world, "AccessCorridorFloor", Vector3(1.5, 0.12, 7),
-		Vector3(-6.25, -0.06, -9.5), floor)
-	_add_box(_world, "AccessCorridorCeiling", Vector3(1.5, 0.12, 7),
-		Vector3(-6.25, 3.06, -9.5), ceiling)
-	_add_box(_world, "AccessCorridorSideL", Vector3(0.16, 3, 7),
-		Vector3(-7.0, 1.5, -9.5), wall)
-	_add_box(_world, "AccessCorridorSideR", Vector3(0.16, 3, 7),
-		Vector3(-5.5, 1.5, -9.5), wall)
-	_add_label3d(_world, "检修通道 → 舞台", Vector3(-6.25, 2.6, -6.25), 20,
-		Color(0.55, 0.9, 1.0))
+	# 无面人房间 → 玩家房的短走廊（x[5,6.5], z[-10,-6]）。
+	_add_box(_world, "FacelessCorridorFloor", Vector3(1.5, 0.12, 4),
+		Vector3(5.75, -0.06, -8), floor)
+	_add_box(_world, "FacelessCorridorCeiling", Vector3(1.5, 0.12, 4),
+		Vector3(5.75, 3.06, -8), ceiling)
+	_add_box(_world, "FacelessCorridorL", Vector3(0.16, 3, 4),
+		Vector3(5.0, 1.5, -8), wall)
+	_add_box(_world, "FacelessCorridorR", Vector3(0.16, 3, 4),
+		Vector3(6.5, 1.5, -8), wall)
 
 	# 舞台：地台、幕布、大熊/起火点提示。
 	_add_box(_world, "StagePlatform", Vector3(14.0, 0.18, 10.0), Vector3(-11.0, 0.09, -22.0),
@@ -1013,10 +1037,19 @@ func _build_navigation_region() -> void:
 		Vector3(14.2, 0, -14.5), Vector3(-0.5, 0, -14.5),
 		Vector3(-2.0, 0, -18.8), Vector3(-0.5, 0, -18.8),
 		Vector3(-0.5, 0, -17.2), Vector3(-2.0, 0, -17.2),
+		Vector3(3.5, 0, -13.0), Vector3(8.0, 0, -13.0),
+		Vector3(8.0, 0, -10.0), Vector3(3.5, 0, -10.0),
+		Vector3(5.0, 0, -10.0), Vector3(6.5, 0, -10.0),
+		Vector3(6.5, 0, -6.0), Vector3(5.0, 0, -6.0),
+		Vector3(-8.0, 0, -6.0), Vector3(8.0, 0, -6.0),
+		Vector3(8.0, 0, 6.0), Vector3(-8.0, 0, 6.0),
 	])
 	nav.add_polygon(PackedInt32Array([0, 1, 2, 3]))
 	nav.add_polygon(PackedInt32Array([4, 5, 6, 7]))
 	nav.add_polygon(PackedInt32Array([8, 9, 10, 11]))
+	nav.add_polygon(PackedInt32Array([12, 13, 14, 15]))
+	nav.add_polygon(PackedInt32Array([16, 17, 18, 19]))
+	nav.add_polygon(PackedInt32Array([20, 21, 22, 23]))
 	var region := NavigationRegion3D.new()
 	region.name = "FacelessNavRegion"
 	region.navigation_mesh = nav
@@ -1201,8 +1234,10 @@ func _build_fire() -> void:
 	fire_system = FIRE_SCRIPT.new()
 	fire_system.name = "StageFire"
 	_world.add_child(fire_system)
-	# 飞鼠的火焰敏感点：火心 + 扩张半径采样。
-	set_fire_sources(fire_system.get_fire_points())
+	fire_system.visible = false
+	# 火焰 20 秒后才出现；出现前不向 NPC/飞鼠暴露火点。
+	var no_fire: Array[Vector3] = []
+	set_fire_sources(no_fire)
 
 
 func _update_fire_camera_exposure(delta: float) -> void:
@@ -1265,6 +1300,23 @@ func _update_npc_fire(delta: float) -> void:
 		_notify("%s 在火焰禁区停留过久，被迫撤离" % String(npc.get("npc_id")))
 
 
+func _update_npc_hazard_knowledge() -> void:
+	for hint in _hintables:
+		var kind := String(hint.get("kind", ""))
+		if kind != "water" and kind != "blanket":
+			continue
+		var position: Vector3 = hint.get("position", Vector3.ZERO)
+		for npc in npcs:
+			if not is_instance_valid(npc) or not npc.is_alive():
+				continue
+			if npc.global_position.distance_to(position) > 1.7:
+				continue
+			if kind == "water":
+				npc.remember_water(position)
+			else:
+				npc.remember_blanket(position)
+
+
 func _update_hintable_photos() -> void:
 	if photo_store == null:
 		return
@@ -1295,7 +1347,7 @@ func _hazard_prompt() -> String:
 		if player.global_position.distance_to(hint["position"]) > 1.5:
 			continue
 		if String(hint["kind"]) == "water":
-			return "按 E 打湿自己（5 秒防火）"
+			return "水桶：NPC 经过时会记住"
 		return "按 E 披上湿被子（30 秒防火）"
 	return ""
 
@@ -1307,8 +1359,7 @@ func _try_hazard_interaction() -> bool:
 		if player.global_position.distance_to(hint["position"]) > 1.5:
 			continue
 		if String(hint["kind"]) == "water":
-			player.apply_wet(5.0)
-			_notify("已打湿自己：最多在火场坚持 5 秒")
+			_notify("水桶留给 NPC：他们经过时会记住，冲火前会来打湿")
 		else:
 			player.apply_wet_blanket(30.0)
 			_notify("已披上湿被子：最多在火场坚持 30 秒")
@@ -1528,7 +1579,11 @@ func _build_faceless_patrol() -> void:
 	faceless_patrol = FACELESS_SCRIPT.new()
 	faceless_patrol.name = "FacelessPatrol"
 	_world.add_child(faceless_patrol)
+	faceless_patrol.visible = false
+	faceless_patrol.collision_layer = 0
+	faceless_patrol.collision_mask = 0
 	var patrol_points := [
+		Vector3(5.75, 0, -11.5), Vector3(0.0, 0, 2.0),
 		Vector3(11.0, 0, -18.0), Vector3(12.5, 0, -17.0),
 		Vector3(8.0, 0, -16.0), Vector3(6.0, 0, -21.0),
 		Vector3(2.0, 0, -18.0), Vector3(-1.0, 0, -18.0),
@@ -1537,7 +1592,7 @@ func _build_faceless_patrol() -> void:
 		Vector3(-15.0, 0, -15.0), Vector3(-8.0, 0, -16.0),
 		Vector3(-2.5, 0, -18.0), Vector3(6.0, 0, -20.0),
 	]
-	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(14.2, 0, -13.2))
+	faceless_patrol.set_navigation_bounds(Vector3(-19.5, 0, -29.0), Vector3(14.2, 0, 6.0))
 	faceless_patrol.set_nav_grid(nav_grid)
 	faceless_patrol.set_npc_targets(npcs)
 	faceless_patrol.set_fire_escape_target(FIRE_SAFE_BACKSTAGE)
@@ -1546,6 +1601,58 @@ func _build_faceless_patrol() -> void:
 	faceless_patrol.setup(patrol_points, player)
 	faceless_patrol.player_caught.connect(_on_faceless_caught)
 	faceless_patrol.npc_caught.connect(_on_faceless_caught_npc)
+
+
+## 火焰在开局 20 秒后才出现；出现前不 tick、不暴露火点、不伤害。
+func activate_fire() -> void:
+	if fire_active:
+		return
+	fire_active = true
+	if fire_system != null:
+		fire_system.visible = true
+		set_fire_sources(fire_system.get_fire_points())
+	_notify("舞台起火了！")
+
+
+## 无面人在开局 50 秒后才出现；出现前隐藏且无碰撞。
+func activate_faceless() -> void:
+	if faceless_active:
+		return
+	faceless_active = true
+	if faceless_patrol != null and is_instance_valid(faceless_patrol):
+		faceless_patrol.visible = true
+		faceless_patrol.collision_layer = 1
+		faceless_patrol.collision_mask = 1
+	_notify("无面人出现了！")
+
+
+func _start_npc_meet() -> void:
+	if meet_started:
+		return
+	meet_started = true
+	for npc in npcs:
+		if is_instance_valid(npc) and npc.is_alive():
+			npc.start_meet(PLAYER_MEET_POINT)
+	_notify("两名 NPC 拿到道具，正从无面人房间的门来汇合")
+	ui.set_objective("等 NPC 从后门过来汇合")
+
+
+func _check_npc_meet() -> void:
+	if not meet_started or meet_complete:
+		return
+	var alive_count := 0
+	var arrived := 0
+	for npc in npcs:
+		if not is_instance_valid(npc) or not npc.is_alive():
+			continue
+		alive_count += 1
+		if bool(npc.meet_arrived):
+			arrived += 1
+	if alive_count >= 2 and arrived >= 2:
+		meet_complete = true
+		unlock_door()
+		_notify("NPC 汇合了！从前门逃出去")
+		ui.set_objective("NPC 已汇合：从房间前门逃出")
 
 
 func _on_faceless_caught() -> void:
@@ -1580,6 +1687,8 @@ func _update_npc_fire_deaths() -> void:
 		return
 	for npc in npcs:
 		if not is_instance_valid(npc) or not npc.is_alive():
+			continue
+		if npc.is_wet():
 			continue
 		if fire_system.threatens_point(npc.global_position):
 			npc.die("fire")
@@ -1775,6 +1884,10 @@ func get_state() -> Dictionary:
 		"photos": photo_store.photos.size() if photo_store != null else 0,
 		"door_unlocked": door_unlocked,
 		"complete": demo_complete,
+		"fire_active": fire_active,
+		"faceless_active": faceless_active,
+		"meet_started": meet_started,
+		"meet_complete": meet_complete,
 		"failed": demo_failed,
 		"npc_deaths": npc_deaths,
 		"npcs": npcs.map(func(npc): return npc.get_state()),

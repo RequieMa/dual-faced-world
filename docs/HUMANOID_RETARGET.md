@@ -60,8 +60,8 @@ tgt_pose.basis = tgt_parent_rest^-1 * src_parent_rest
   滑动；保持目标骨架的 rest position，只动关节；
 - scale 不重定向；
 - 关节按 rest 修正，所以 MMD 的 A/T-pose 与 Bip001 的 rest 差异不会把腿/手拧反；
-- Soyo 的 `Head` / `LeftHand` / `RightHand` 骨骼 roll 与 Bip001 差 90°，
-  `HUMANOID_ROTATION_FIX_DEG` 会在重定向后的局部旋转上补一个绕 Y 轴的 90° 修正。
+- Soyo 的 `Spine` / `Head` / `LeftHand` / `RightHand` 骨骼 roll 与 Bip001 差 90°，
+  `HUMANOID_ROTATION_FIX_DEG` 会在重定向后的局部旋转上补一个绕 Y 轴的 -90° 修正。
 
 ## 4. 源资产为什么要抽取
 
@@ -99,5 +99,5 @@ MMD→humanoid 重定向。资产缺失时 `humanoid_rig.setup()` 返回 false�
 ```bash
 godot --headless --path . --script tests/test_mmd_humanoid_map.gd   # 30 checks
 godot --headless --path . --script tests/test_room_hide_nav.gd      # 39 checks
-godot --headless --path . --script tests/run_all.gd                 # 37 suites
+godot --headless --path . --script tests/run_all.gd                 # 40 suites
 ```
