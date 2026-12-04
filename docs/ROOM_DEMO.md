@@ -104,8 +104,9 @@ Soyo = 谨慎 NPC，Tactical Lumine = 玩家。枫丹 zip 只有材质预设、�
 
 ```sh
 # 独立对照 demo（F6 / --scene 运行）
-godot --path . --scene scenes/demo_squirrel.tscn
 godot --path . --scene scenes/demo_fire.tscn
+
+# 蜜袋鼯 showcase 已拆成独立工程：../procedural-glider（另有自己的 README 与测试）
 
 godot --headless --path . --script tests/test_room_demo.gd   # 133 checks（有 external-assets；缺 avatar 时 130）
 godot --headless --path . --script tests/run_all.gd          # 35 suites

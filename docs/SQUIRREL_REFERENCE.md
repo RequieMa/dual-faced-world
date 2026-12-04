@@ -1,33 +1,48 @@
-# 蜜袋鼯复刻（参考 3d(1).html）
+# 蜜袋鼯（参考 3d(1).html 的程序化复刻）
 
 参考文件：
 
 `E:\Users\86139\xwechat_files\wxid_sclfrdlrth3l11_a7be\msg\file\2026-11\3d(1).html`
 
-这一版是**逐条对照参考重写的**。之前那版静态摆件（`scripts/demos/reference_squirrel.gd`，
-一次性生成、圆柱/球体拼装、unshaded 材质、没有骨架）已经删除，不再存在。
+**逐条对照参考重写**：身体、尾巴、四肢、翼膜、耳朵全部每帧按骨架重新生成，没有任何导入模型/贴图/动画。
+早期那版静态摆件（一次性生成、球体拼装、unshaded、没有骨架）已经删除。
 
-## 文件
+这套代码现在有两个去处：
+
+- **本仓库**：`scripts/room_demo/flying_squirrel.gd` 用的就是它 —— 场景里两只飞鼠的视觉模型；
+- **独立 showcase 工程**：`../procedural-glider`（小树林场景、轨道相机、鼠标交互、HUD 全套，
+  以及包含相机/输入断言的 55 条测试）。截图、操作说明、完整体验都在那边。
+
+## 文件（本仓库保留的部分）
 
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/creature/glider_genome.gd` | 参考的 genome：6 套配色 + 身体/头/尾巴/腿/翼膜参数；seed 1 是手调的「奶茶」个体 |
 | `scripts/creature/dyn_tube.gd` | 动态管道网格（参考的 `DynTube`）：每帧重扫椭圆截面环，顶点色只烘焙一次 |
 | `scripts/creature/glider_creature.gd` | 骨架推进 + 网格重建（参考的 `Glider3`） |
-| `scripts/demos/squirrel_demo.gd` | 独立 demo：小树林、卡通材质、轨道相机、鼠标交互、HUD |
-| `scenes/demo_squirrel.tscn` | demo 入口 |
+| `scripts/room_demo/flying_squirrel.gd` | 游戏内行为（巡游/滑翔/爬墙/叼道具/避火）+ 视觉适配（见下） |
 | `shaders/creature_toon.gdshader` | 顶点色三阶卡通；描边复用 `shaders/anime_outline.gdshader` 作 next_pass |
-| `shaders/creature_grove_grid.gdshader` | 地面网格贴花 |
-| `tests/test_glider_creature.gd` | 55 条 headless 断言（genome 复现、骨架→网格绑定、步态、滑翔、IK、翼膜咬合、输入链路、demo 结构） |
+| `tests/test_glider_creature.gd` | 42 条 headless 断言（genome 复现、骨架→网格绑定、步态、滑翔、IK、翼膜咬合） |
+| `tests/test_room_squirrel.gd` | 21 条：行为回归 + 模型挂载/缩放/跟随/恐慌展翼 |
 
-运行：
+场景、相机、输入、地面网格贴花（`squirrel_demo.gd` / `demo_squirrel.tscn` /
+`creature_grove_grid.gdshader`）已经随 showcase 移出本仓库。
 
-```bash
-godot --path . --scene scenes/demo_squirrel.tscn
+## 游戏内怎么用
+
+`flying_squirrel.gd` 自己保留行为，把 cinematic 状态喂给模型：
+
+```gdscript
+_creature.tick_driven(delta, local_position, _heading, FLOOR_Y,
+    height_above_floor / scale + WALK_Y, glide_blend, speed / scale)
 ```
 
-鼠标移动＝爬过去，点击远处＝跳起滑翔，拖动＝转视角，滚轮＝缩放，
-空格＝骨骼，R＝换一只。
+- `tick_driven()`：外部驱动模式，模型不做自己的转向/前进，只推进骨架和网格；
+- `base_height`：节点所在地面高度（房间 `FLOOR_Y`），geometry 的 `y=0` 对应它；
+- `foot_y`：贴地时踩地面，飞起来/爬墙时脚跟着身体，不会拉长去够地面；
+- 缩放按**可叼线索 primitive 的实际尺寸**推导（`SIZE / NATURAL_LENGTH`），道具改比例也不会脱节；
+- 描边宽度按 `1/scale` 补偿，缩到 0.34m 后仍有约 2.5mm 世界尺寸；
+- 观察室是深色 + glow 场景，只从暖色系（奶茶/肉桂/焦糖）挑个体，避免白化配色糊成光晕。
 
 ## 与参考的对应关系
 
@@ -47,7 +62,14 @@ godot --path . --scene scenes/demo_squirrel.tscn
    减去四角双线性项；沿体侧法线叠鼓风（地面下垂、空中鼓胀 + 沿 `u` 传播的行波），
    边界处用 `sin(πu)sin(πv)` 归零；外缘再扫一根深色细管。
 6. **头是挤压球**：前部拉出吻部、压扁、按顶点位置着色；耳是参数化叶面（双层，内粉）。
-7. **配色、几何、姿态参数**取自参考的数值（除文末「已知差异」列出的几处偏差）。
+7. **配色、几何、姿态参数**取自参考的数值（除「已知差异」列出的几处偏差）。
+
+另外两处是为了观感做的偏离参考的修正：
+
+- **后腿弯折平面**：参考用 `B*0.7 + N*0.3`，会把膝盖顶到髋部上方、大腿埋进身体；
+  改成 `B*0.25 + N*side*0.7 + 前后向 0.9`，膝盖落在髋附近并伸出轮廓。
+- **朝向阻尼**：`body_fwd` 对 `fwd` 做 0.35/帧阻尼、脊柱每节再对上一帧平滑 0.30/帧，
+  快掉头时不再「头先甩、身体一节节追」（弯折锥仍在最后兜底，链长不变）。
 
 ## 移植时踩到的三个坑（都已在代码注释里标注）
 
@@ -59,27 +81,18 @@ godot --path . --scene scenes/demo_squirrel.tscn
 - **法线用解析式**：管道的法线直接由椭圆径向 + 半径锥度给出，不每帧
   `computeVertexNormals()`；翼膜用网格中心差分。省下的时间就是每帧全网格重建的预算。
 
-## 校准结果（与 headless Chrome 渲染的参考截图逐像素对照）
-
-| 项 | 参考 | 本复刻 |
-| --- | --- | --- |
-| 地面像素 | (207,189,161) | (215,194,161) |
-| 身体像素 | (228,194,151) | 同色系，略偏亮 |
-| 草地像素（绿像素均值） | (111,128,79) | (134,150,95) |
-| 光照结构 | hemi 0.55 + sun 0.75、无 tone mapping | 环境光 0.30 + 太阳 1.0、`TONE_MAPPER_LINEAR` |
-
 ## 性能
 
 - 每帧重建：身体 72×18、4 条肢 10×8、2 片翼膜 12×7、2 根描边管 12×5 —— 约 1.5k 顶点
   （与参考的 72/18 一致）。
-- `glider_creature.gd` 的 `tick()`（骨架 + 全部网格重建）实测 **0.82 ms/帧**（RTX 3070 Ti，
-  60 FPS，约 100 draw call）。
+- `glider_creature.gd` 的 `tick()`（骨架 + 全部网格重建）实测 **0.82 ms/帧**（RTX 3070 Ti）。
+  房间里两只飞鼠合计约 1.6 ms。
 - 顶点色、索引都是一次性烘焙，每帧只写 `position` / `normal`，然后
   `clear_surfaces() + add_surface_from_arrays()`。
 
 ## 测试
 
-`tests/test_glider_creature.gd`，55 条断言，headless 跑：
+本仓库（游戏依赖的部分，42 条）：
 
 ```bash
 godot --headless --path . --script tests/test_glider_creature.gd
@@ -93,19 +106,14 @@ godot --headless --path . --script tests/test_glider_creature.gd
 - 翼膜 Coons 四角分别咬在肩/胯/前后脚上（2cm 容差）；
 - 顶点色里能找到 `fur.srgb_to_linear()`（防止颜色空间回退）；
 - 挪到 100m 外网格仍然写在局部空间；
-- 输入链路（滚轮/拖动/悬停/点击）、换个体、dt 钳制。
+- 两骨 IK 骨长守恒、尾巴链长、全网格无 NaN。
 
-## 已知差异 / 未做完
+相机/输入/HUD 那部分断言随 showcase 走（`../procedural-glider/tests`，55 条）。
+
+## 已知差异
 
 - 曲线用均匀参数 Catmull-Rom，参考是 centripetal：控制点间距够均匀，肉眼无差；
   若把 `seg_len`/`tail_seg` 拉到差异很大，中段会略微过冲。
 - 参考里身体底部会切进地面（`WALK_Y 0.13` < 身体半径），复刻保留了这个行为。
 - 眼球用带描边的 toon 材质，参考是 MeshPhong（有球面高光）：近景少一点湿润感。
-- 草地用 `MultiMesh`（210 根一次 draw）而不是 210 个 Mesh，颜色/高度已按参考校正，
-  但光照比参考略亮 10~15%。
-- 参考有 `prefers-color-scheme` 深色主题；demo 只做了参考默认的浅色主题。
-- 相机钻进树冠在参考里没有处理，这里用树冠包围球把相机推回来（`_avoid_canopies`）。
-- **主场景里的两只飞鼠**（`scripts/room_demo/flying_squirrel.gd`）仍是旧的 primitive 模型，
-  它们有自己的巡游/叼道具/避火行为与回归测试。要换成这套动态模型，需要一个
-  「行为驱动 creature」的适配层（把 `global_position`/朝向喂给 `pos`/`ang`，再按 0.34m 缩放），
-  属于下一步，不在本次改动里。
+- 快速掉头时身体会卷成 C 再展开 —— 这是参考本身的行为（已逐帧渲染对照确认）。

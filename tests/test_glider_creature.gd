@@ -1,15 +1,13 @@
 extends SceneTree
-## 蜜袋鼯复刻回归。
+## 蜜袋鼯 creature 回归（游戏内飞鼠用的是这套模型）。
 ##
-## 重点（吸收独立评审 B2）：断言必须能证伪「静态摆件」——
-## 网格顶点要真的跟着骨架动、翼膜四角要咬在前后脚上、局部坐标要随 origin 重基、
-## 顶点色要线性化、草/输入/换个体这些链路都要有可失败的断言。
+## 独立 showcase 工程（含场景/相机/输入/HUD）已经拆到 ../procedural-glider 另仓，
+## 这里只测游戏依赖的部分：骨架→网格绑定、翼膜咬合、局部空间、顶点色、步态、滑翔、IK。
+## 断言必须能证伪「静态摆件」。
 
 const GENOME := preload("res://scripts/creature/glider_genome.gd")
 const CREATURE := preload("res://scripts/creature/glider_creature.gd")
 const CREATURE_PATH := "res://scripts/creature/glider_creature.gd"
-const DEMO_SCENE := "res://scenes/demo_squirrel.tscn"
-const OLD_STATIC_SCRIPT := "res://scripts/demos/reference_squirrel.gd"
 const STEP := 1.0 / 60.0
 
 var _failures: Array[String] = []
@@ -18,8 +16,7 @@ var _started := false
 
 
 func _initialize() -> void:
-	_check("旧的静态复刻脚本已移除", not ResourceLoader.exists(OLD_STATIC_SCRIPT))
-	_check("新 creature 脚本存在", ResourceLoader.exists(CREATURE_PATH))
+	_check("creature 脚本存在", ResourceLoader.exists(CREATURE_PATH))
 
 
 func _process(_delta: float) -> bool:
@@ -34,7 +31,6 @@ func _process(_delta: float) -> bool:
 func _run_tests() -> void:
 	_genome_tests()
 	_creature_tests()
-	_demo_tests()
 
 
 func _genome_tests() -> void:
@@ -277,105 +273,6 @@ func _creature_tests() -> void:
 
 	root.remove_child(creature)
 	creature.free()
-
-
-func _demo_tests() -> void:
-	if not ResourceLoader.exists(DEMO_SCENE):
-		_check("demo 场景存在", false)
-		return
-	var packed := load(DEMO_SCENE) as PackedScene
-	var demo := packed.instantiate()
-	root.add_child(demo)
-	demo._process(0.016)
-
-	var creature_count := 0
-	for node in demo.find_children("*", "Node3D", true, false):
-		if node.get_script() == CREATURE:
-			creature_count += 1
-	_check("demo 里跑的是新 creature", creature_count == 1, str(creature_count))
-	var squirrel = demo.get("squirrel")
-	_check("demo 暴露 squirrel 句柄", squirrel != null and squirrel.get_script() == CREATURE)
-
-	# --- 输入链路 -----------------------------------------------------------
-	var zoom_before: float = demo.dist_c
-	var wheel := InputEventMouseButton.new()
-	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
-	wheel.pressed = true
-	wheel.position = Vector2(576.0, 324.0)
-	demo._unhandled_input(wheel)
-	_check("滚轮缩放", demo.dist_c < zoom_before, "%s -> %s" % [zoom_before, demo.dist_c])
-
-	var yaw_before: float = demo.yaw
-	var press := InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = Vector2(500.0, 300.0)
-	demo._unhandled_input(press)
-	var drag := InputEventMouseMotion.new()
-	drag.position = Vector2(570.0, 310.0)
-	drag.relative = Vector2(70.0, 10.0)
-	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
-	demo._unhandled_input(drag)
-	_check("拖动转视角", not is_equal_approx(demo.yaw, yaw_before),
-		"%s -> %s" % [yaw_before, demo.yaw])
-
-	var release := InputEventMouseButton.new()
-	release.button_index = MOUSE_BUTTON_LEFT
-	release.pressed = false
-	release.position = Vector2(570.0, 310.0)
-	var target_before: Vector3 = demo.target
-	demo._unhandled_input(release)
-	_check("拖完松开不会当成点击", demo.target.distance_to(target_before) < 1e-6)
-
-	# 兜底自愈：按键掩码说明已经松开了，不该继续当成拖动。
-	demo._unhandled_input(press)
-	var lost_release := InputEventMouseMotion.new()
-	lost_release.position = Vector2(600.0, 320.0)
-	lost_release.relative = Vector2(30.0, 10.0)
-	lost_release.button_mask = 0
-	var yaw_after_lost: float = demo.yaw
-	demo._unhandled_input(lost_release)
-	_check("丢掉 release 后不会卡在拖动状态", is_equal_approx(demo.yaw, yaw_after_lost)
-		and demo.target.distance_to(target_before) > 0.0)
-
-	var hover := InputEventMouseMotion.new()
-	hover.position = Vector2(300.0, 600.0)
-	hover.relative = Vector2(-200.0, 200.0)
-	demo._unhandled_input(hover)
-	_check("悬停会让它爬过去", demo.target.distance_to(target_before) > 0.05,
-		"%s -> %s" % [target_before, demo.target])
-
-	# 点画面下方（离焦点较远）应该触发滑翔。
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = Vector2(576.0, 600.0)
-	demo._unhandled_input(click)
-	var click_release := InputEventMouseButton.new()
-	click_release.button_index = MOUSE_BUTTON_LEFT
-	click_release.pressed = false
-	click_release.position = Vector2(576.0, 600.0)
-	demo._unhandled_input(click_release)
-	var clicked = demo.get("squirrel")
-	_check("点击远处会起飞滑翔", bool(clicked.gliding), str(clicked.gliding))
-
-	# --- 换一只 -------------------------------------------------------------
-	var previous = demo.squirrel
-	var previous_seed: int = demo.seed_value
-	demo._regenerate()
-	_check("换一只是新个体", demo.squirrel != previous)
-	_check("旧个体被释放", previous.is_queued_for_deletion())
-	_check("换一只换了 seed", demo.seed_value != previous_seed,
-		"%s -> %s" % [previous_seed, demo.seed_value])
-
-	# --- dt 钳制：一帧卡 5 秒，位移也不该超过 0.05s 的量 ---------------------
-	var before_pos: Vector3 = demo.squirrel.pos
-	demo._process(5.0)
-	_check("大 hitch 不会让它瞬移", demo.squirrel.pos.distance_to(before_pos) < 0.3,
-		"%s -> %s" % [before_pos, demo.squirrel.pos])
-
-	root.remove_child(demo)
-	demo.free()
 
 
 func _body_vertices(creature) -> PackedVector3Array:

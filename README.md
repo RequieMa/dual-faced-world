@@ -36,7 +36,6 @@ godot --path . scenes/<name>.tscn
 - `scenes/guide_demo.tscn`：引导总线 / 指示灯 / 门 / NPC 的模块 demo
 - `scenes/demo_fire.tscn` / `scenes/demo_fire_reference.tscn`：舞台火焰 / 参考式营火 GPU 复刻
   （见 [docs/FIRE_SPREAD.md](docs/FIRE_SPREAD.md)、[docs/FIRE_PARITY.md](docs/FIRE_PARITY.md)）
-- `scenes/demo_squirrel.tscn`：蜜袋鼯独立 demo（见 [docs/SQUIRREL_REFERENCE.md](docs/SQUIRREL_REFERENCE.md)）
 - `scenes/demo_animation.tscn`：Lumine Mixamo 动作 demo（见 [docs/ANIMATIONS.md](docs/ANIMATIONS.md)）
 - `scenes/demo_time_manager.tscn` / `demo_tapes.tscn` / `demo_clues.tscn`：TimeManager /
   TapeArchive / ClueManager 的模块 demo
