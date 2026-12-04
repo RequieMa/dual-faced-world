@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bxtgtb3jrjpim"
+path="res://.godot/imported/sparks.glsl-a29c7266d8ffd163ef1a4bbd20399c1b.res"
+
+[deps]
+
+source_file="res://shaders/fire/sparks.glsl"
+dest_files=["res://.godot/imported/sparks.glsl-a29c7266d8ffd163ef1a4bbd20399c1b.res"]
+
+[params]
+

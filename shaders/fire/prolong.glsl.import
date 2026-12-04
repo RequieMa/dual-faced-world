@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d3ogk6au4kujx"
+path="res://.godot/imported/prolong.glsl-1c9368ca1b4bc476fc9038fd53852962.res"
+
+[deps]
+
+source_file="res://shaders/fire/prolong.glsl"
+dest_files=["res://.godot/imported/prolong.glsl-1c9368ca1b4bc476fc9038fd53852962.res"]
+
+[params]
+

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c5500jdmeped5"
+path="res://.godot/imported/restrict.glsl-17fbb10c7a3beac75c759e71ba887466.res"
+
+[deps]
+
+source_file="res://shaders/fire/restrict.glsl"
+dest_files=["res://.godot/imported/restrict.glsl-17fbb10c7a3beac75c759e71ba887466.res"]
+
+[params]
+

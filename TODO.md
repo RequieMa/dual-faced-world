@@ -38,12 +38,12 @@
   烧毁摄像头扣分；验收 `tests/test_prologue_demo.gd`（40 条断言，带断言数守卫）
 - [x] demo 目标链纵向切片：`E` 拾取磁带 → 门禁线索 → `H` 开门 → `F` 引导；
   第 2/3 轮巡逻敌人，过载机位触发闪光危险挡住敌人；门未开不判胜；
-  验收 `tests/test_demo_goal_chain.gd`（36 条）+ `tests/test_game_root_autotick.gd`（12 条真实帧）
+  验收 `tests/test_demo_goal_chain.gd`（40 条）+ `tests/test_game_root_autotick.gd`（12 条真实帧）
 - [x] 2D 状态图编辑器（`scenes/state_graph_editor.tscn`：状态 / 切换 / 结局可拖拽编辑，数据落
   `resources/data/state_graph.json`，用法见 `docs/STATE_GRAPH_EDITOR.md`）
 - [x] 主场景 3D 控制室 demo（`scenes/main.tscn`：第一人称 + 椅子/监控台/滚动屏、两个房间
   4 路摄像头、两个性格 NPC、激光/截图引导、照片组合开门；见 `docs/ROOM_DEMO.md`）
-- [ ] 把主场景里的 primitive avatar / NPC / 摄像头 / 家具换成正式模型
+- [ ] 把主场景里的 primitive 摄像头 / 家具换成正式模型（avatar 与 NPC 已接 GLB，见 `docs/AVATARS.md`）
 - [ ] 玩法闭环的「内容化」：把 demo 纵向切片换成正式设计
   - 空间拾取（靠近物品再拾取；当前 `E` 是全局拾取）、按剧情拆分多条线索
   - 关卡目标与失败条件按剧情重设计（W5 敌人/闪光已接；W7 潜行、W5 盲区未接）
@@ -51,4 +51,5 @@
 - [ ] 按 `docs/PUZZLE_LAB.md` 的清单把占位美术换成 CC0 素材（UI / 图标 / 音效 / 家具 / 字体）
 - [ ] 把交互半径 / 拖拽拾取半径等常量抽到数据文件（等真机试玩后再调）
 - [ ] 评估 `develop → release`；通过端到端测试后 `release → main` 并打 `v0.1.0`
+- [ ] 恢复 CI：GitHub Actions 因 billing 锁定已停用 `tests` workflow；恢复后对 `develop` 重跑，并把 `headless` 设为 required check
 - [ ] 评估是否把 `godot-bridge` 的 `godot_*` 工具稳定用于 Worker preset（首个真实工单验证）

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bogej7sbr3cyx"
+path="res://.godot/imported/geo.glsl-4e744301bcf8977721e1babaca54221b.res"
+
+[deps]
+
+source_file="res://shaders/fire/geo.glsl"
+dest_files=["res://.godot/imported/geo.glsl-4e744301bcf8977721e1babaca54221b.res"]
+
+[params]
+

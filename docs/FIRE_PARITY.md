@@ -63,7 +63,7 @@
 ## 证据
 
 - 场景：`scenes/demo_fire_reference.tscn`
-- 门禁：`tests/test_fire_reference.gd`（90 checks）
+- 门禁：`tests/test_fire_reference.gd`（101 checks）
 - 参考同机位：`external-assets/_work/procedural-fire-reference/out/shots/compare/ref_view_085.png`
 - 复刻最新截图（本地、未入库）：`.dsh/fire-shots/final6.png`
 - 物理读数：`.dsh/fire-shots/stats.txt`（Q/soot/profile/速度，运行时生成）
