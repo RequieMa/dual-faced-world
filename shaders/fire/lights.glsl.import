@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://byn3j4wl10bdj"
+path="res://.godot/imported/lights.glsl-bff987f9953350c5e10c8f1e73dfc931.res"
+
+[deps]
+
+source_file="res://shaders/fire/lights.glsl"
+dest_files=["res://.godot/imported/lights.glsl-bff987f9953350c5e10c8f1e73dfc931.res"]
+
+[params]
+
