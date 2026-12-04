@@ -124,6 +124,11 @@ func reset_for_loop(time: float) -> void   # 参与者把自己重置到 time �
 | 摄像头 | W1 的 `CameraSession` 适配器 | `from_dict`/清空冷却；烧毁**保持**（M16 已拍板：永久） |
 | 引导 | W2 的 `GuideBus` 适配器 | 复位灯/门/NPC 状态 |
 
+> **实现现状（develop，#58，2026-12）**：本轮 demo 没有拆出 `time_participant.gd` / `world_participant.gd`；
+> `GameRoot` 自己实现 `reset_for_loop()`，并以 `rewind_to(time, [self])` 接入（`scripts/game_root.gd`）。
+> `TimeManager.rewind_present_time()` 尚未落地——按 #20 的决定，回放语义由 `TapeArchive` + `LoopManager`
+> 承担（见 `docs/DESIGN_DECISIONS.md`）。若后续恢复时间轴重置，再按本节补适配器。
+
 语义：
 - `start_round` 使轮次 +1 并广播（首轮从 1 开始）；
 - `end_round` 记录 summary（`{round, time, outcome, clues: int, solved: int}`，字段可扩展）；
@@ -143,12 +148,16 @@ func reset_for_loop(time: float) -> void   # 参与者把自己重置到 time �
 func rewind_present_time(time: float) -> void
 ```
 
-W6 通过 `time_participant.gd` 调它，不直接写 `present_time` 字段。
+W6 计划通过 `time_participant.gd` 调它，不直接写 `present_time` 字段；该适配器尚未落地（见上方实现现状）。
 
 ## 4. PersonGroup（W2 实现，W3/W6 消费）
 
 - 文件：`scripts/person/person_group.gd`（`extends Node`，挂到 agent / 对话对象上）
 - 职责：区分「真实的人」与「幻想中的朋友」，供对话样式、画风、重置规则消费。
+
+> **实现现状（develop，#58，2026-12）**：`scripts/person/person_group.gd` 没有单独落地；
+> `normalize_group()` 目前在 `scripts/dialogue/dialogue_theme.gd` 与 `scripts/guide/guideable_npc.gd`
+> 各有一份。若要恢复契约里的「唯一入口」，应先抽 `PersonGroup` 再让两处改调它。
 
 ```gdscript
 const REAL := "real"

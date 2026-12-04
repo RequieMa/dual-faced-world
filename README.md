@@ -33,7 +33,13 @@ godot --path . scenes/<name>.tscn
 - `scenes/puzzle_lab.tscn`：解谜实验室（8 种常规解谜，见 [docs/PUZZLE_LAB.md](docs/PUZZLE_LAB.md)）
 - `scenes/state_graph_editor.tscn`：2D 状态图编辑器（状态切换 / 结局条件可拖拽编辑，见
   [docs/STATE_GRAPH_EDITOR.md](docs/STATE_GRAPH_EDITOR.md)）
-- `scenes/demo_*.tscn`：TimeManager / TapeArchive / ClueManager 的模块 demo
+- `scenes/guide_demo.tscn`：引导总线 / 指示灯 / 门 / NPC 的模块 demo
+- `scenes/demo_fire.tscn` / `scenes/demo_fire_reference.tscn`：舞台火焰 / 参考式营火 GPU 复刻
+  （见 [docs/FIRE_SPREAD.md](docs/FIRE_SPREAD.md)、[docs/FIRE_PARITY.md](docs/FIRE_PARITY.md)）
+- `scenes/demo_squirrel.tscn`：蜜袋鼯独立 demo（见 [docs/SQUIRREL_REFERENCE.md](docs/SQUIRREL_REFERENCE.md)）
+- `scenes/demo_animation.tscn`：Lumine Mixamo 动作 demo（见 [docs/ANIMATIONS.md](docs/ANIMATIONS.md)）
+- `scenes/demo_time_manager.tscn` / `demo_tapes.tscn` / `demo_clues.tscn`：TimeManager /
+  TapeArchive / ClueManager 的模块 demo
 
 ## 测试
 
